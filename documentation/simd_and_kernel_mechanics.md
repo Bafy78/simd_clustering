@@ -230,6 +230,18 @@ quadratic[k,d] = -0.5 * precision[k,d]
 
 This keeps the important reuse pattern from dynamic Lloyd: each loaded sample dimension is reused across `K_TILE` components, and each packed coefficient is reused across `N_VECTORS` SIMD sample vectors. The extra GMM cost is the block-local score scratch, the exponential/log normalization, and the responsibility-weighted sufficient-statistic accumulation.
 
+## 🌲 Static-D and dynamic-D HDBSCAN
+
+Only the distance HDBSCAN stage depends on the sample  representation. The static-D distance kernel loads a compile-time Kumi sample tuple, while the dynamic-D kernel streams dimension-major `double` columns:
+
+```text
+for each reference sample:
+    for each SIMD sample packet:
+        squared_distance = 0
+        for d in D:
+            squared_distance += (samples[d][packet] - samples[d][reference])²
+```
+
 ## ⚖️ Kernel comparison
 
 | Kernel family | SIMD lanes mean | Cluster loop shape | Reuse strategy | Main tunables |
@@ -241,3 +253,5 @@ This keeps the important reuse pattern from dynamic Lloyd: each loaded sample di
 | [Dynamic centroid-tiled](../cpp/include/k_means/dynamic_d/assignment_centroid_tiled.hpp) | samples | scan grouped centroid tiles | reuse one sample dimension across several centroid scores | `K_TILE` |
 | [Dynamic micro-GEMM](../cpp/include/k_means/dynamic_d/assignment_micro_gemm.hpp) | samples | scan centroid tiles | reuse sample vectors across `K_TILE`; reuse coefficients across `N_VECTORS` | `N_VECTORS`, `K_TILE` |
 | [Dynamic-D GMM micro-GEMM](../cpp/include/gmm/dynamic_d/em.hpp) | samples | scan component tiles | same micro-GEMM reuse, plus block-local score scratch for log-sum-exp and fused sufficient statistics | `GMM_N_GROUP`, `GMM_K_TILE`, covariance type |
+| [Static-D HDBSCAN distance](../cpp/include/hdbscan/static_d/distance.hpp) | samples | one reference row at a time | compile-time tuple fields | None |
+| [Dynamic-D HDBSCAN distance](../cpp/include/hdbscan/dynamic_d/distance.hpp) | samples | one reference row at a time | streamed runtime dimensions with constant SIMD accumulator pressure | None |
