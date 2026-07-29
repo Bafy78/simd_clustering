@@ -8,22 +8,33 @@
 
 #include "./layout.hpp"
 #include "../../io/binary.hpp"
-#include "../../layout/static_soa.hpp"
 
-template<std::size_t D>
-void check_dynamic_aos_size(std::span<const float> aos, std::size_t rows, const char* label) {
-    if (aos.size() != rows * D) {
+inline void check_dynamic_aos_size(
+    std::span<const float> aos,
+    std::size_t rows,
+    std::size_t D,
+    const char* label
+) {
+    if (D == 0) {
+        throw std::runtime_error(std::string(label) + " dimension count must be positive");
+    }
+
+    if (aos.size() != checked_size_product({rows, D}, label)) {
         throw std::runtime_error(std::string(label) + " AoS buffer has unexpected size");
     }
 }
 
-template<std::size_t D>
-void copy_aos_to_dynamic_samples(
+inline void copy_aos_to_dynamic_samples(
     std::span<const float> aos,
     std::size_t N,
-    samples_soa_storage<D>& samples
+    std::size_t D,
+    samples_soa_storage& samples
 ) {
-    check_dynamic_aos_size<D>(aos, N, "samples");
+    check_dynamic_aos_size(aos, N, D, "samples");
+
+    if (samples.D != D) {
+        throw std::runtime_error("Sample storage dimension mismatch");
+    }
 
     if (samples.N != N) {
         samples.resize(N);
@@ -36,53 +47,30 @@ void copy_aos_to_dynamic_samples(
     }
 }
 
-template<std::size_t D>
-samples_soa_storage<D> make_dynamic_samples_from_aos(
+inline samples_soa_storage make_dynamic_samples_from_aos(
     std::span<const float> aos,
-    std::size_t N
+    std::size_t N,
+    std::size_t D
 ) {
-    samples_soa_storage<D> out(N);
-    copy_aos_to_dynamic_samples<D>(aos, N, out);
+    samples_soa_storage out(N, D);
+    copy_aos_to_dynamic_samples(aos, N, D, out);
     return out;
 }
 
-template<std::size_t D>
-centroids_storage<D> make_dynamic_centroids_from_aos(
+inline centroids_storage make_dynamic_centroids_from_aos(
     std::span<const float> aos,
-    std::size_t K
+    std::size_t K,
+    std::size_t D
 ) {
-    check_dynamic_aos_size<D>(aos, K, "centroids");
+    check_dynamic_aos_size(aos, K, D, "centroids");
 
-    centroids_storage<D> out;
+    centroids_storage out(D);
     out.resize(K);
 
     for (std::size_t k = 0; k < K; ++k) {
         for (std::size_t d = 0; d < D; ++d) {
             out.row(k, d) = aos[k * D + d];
         }
-    }
-
-    return out;
-}
-
-template<std::size_t D>
-std::vector<static_sample_type<D>> make_static_centroids_from_dynamic(
-    const centroids_storage<D>& dynamic_centroids
-) {
-    std::vector<static_sample_type<D>> out(dynamic_centroids.K);
-
-    for (std::size_t k = 0; k < dynamic_centroids.K; ++k) {
-        static_sample_type<D> sample{};
-
-        kumi::for_each_index(
-            [&](auto index, auto& value) {
-                constexpr std::size_t d = decltype(index)::value;
-                value = dynamic_centroids.row(k, d);
-            },
-            sample
-        );
-
-        out[k] = sample;
     }
 
     return out;

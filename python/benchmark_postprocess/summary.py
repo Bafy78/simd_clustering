@@ -553,7 +553,7 @@ def build_summary(
 
     return {
         "metadata": {
-            "schema_version": 10,
+            "schema_version": 11,
             "description": (
                 "Post-processed benchmark summary. Raw pyperf/nanobench JSON "
                 "values are grouped by timing process/pyperf run before aggregation. "
@@ -585,7 +585,10 @@ def build_summary(
                 ),
                 "executable_size_definition": (
                     "Size in bytes of the generated nanobench executable captured "
-                    "immediately after compiling that D/phase/stage/variant."
+                    "immediately after compiling that physical binary. "
+                    "Runtime-dimensional variants use one shared binary with "
+                    "compiled_D=null; compile-time variants retain a numeric "
+                    "compiled_D."
                 ),
             },
             "cachegrind": {

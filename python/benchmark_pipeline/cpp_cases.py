@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from benchmark_metadata import (
     FULL_STAGE_KEY,
@@ -23,6 +24,7 @@ class CppCase:
     phase_key: str
     variant_key: str
     display_name: str
+    dimension_binding: Literal["compile_time", "runtime"] = "compile_time"
     stage_keys: tuple[str, ...] = (FULL_STAGE_KEY,)
     needs_gmm_init: bool = False
     needs_covariance_type_arg: bool = False
@@ -30,6 +32,10 @@ class CppCase:
 
     def supports_stage(self, stage_key: str) -> bool:
         return stage_key in self.stage_keys
+
+    @property
+    def is_runtime_dimensional(self) -> bool:
+        return self.dimension_binding == "runtime"
 
 
 CPP_CASES: dict[str, CppCase] = {
@@ -54,6 +60,7 @@ CPP_CASES: dict[str, CppCase] = {
         phase_key="lloyd",
         variant_key="dynamic",
         display_name="Lloyd dynamic C++",
+        dimension_binding="runtime",
     ),
     "lloyd_auto": CppCase(
         name="lloyd_auto",
@@ -90,6 +97,7 @@ CPP_CASES: dict[str, CppCase] = {
         phase_key="gmm",
         variant_key="dynamic",
         display_name="GMM dynamic C++",
+        dimension_binding="runtime",
         needs_gmm_init=True,
         needs_covariance_type_arg=True,
         supported_gmm_covariance_types=SUPPORTED_GMM_COVARIANCE_TYPES,
@@ -115,6 +123,7 @@ CPP_CASES: dict[str, CppCase] = {
         phase_key="pp",
         variant_key="dynamic",
         display_name="K-Means++ dynamic C++",
+        dimension_binding="runtime",
     ),
     "soa_static": CppCase(
         name="soa_static",
@@ -137,6 +146,7 @@ CPP_CASES: dict[str, CppCase] = {
         phase_key="soa",
         variant_key="dynamic",
         display_name="AoS to dynamic SoA C++",
+        dimension_binding="runtime",
     ),
     "hdbscan_static": CppCase(
         name="hdbscan_static",
@@ -174,14 +184,33 @@ def nanobench_binary_path(cpp_case: str) -> str:
     return str(BIN_DIR / f"bench_{cpp_case_def.name}.bin")
 
 
-def callgrind_binary_path(cpp_case: str, D: int) -> Path:
+def _compiled_dimension_label(cpp_case: str, D: int | None) -> str:
     cpp_case_def = get_cpp_case(cpp_case)
-    return BIN_DIR / f"profile_{cpp_case_def.name}_callgrind_{D}D.bin"
+    if cpp_case_def.is_runtime_dimensional:
+        if D is not None:
+            raise ValueError(
+                f"Runtime-dimensional C++ case {cpp_case!r} must not have a compiled D."
+            )
+        return "runtimeD"
+
+    if D is None or D <= 0:
+        raise ValueError(
+            f"Compile-time C++ case {cpp_case!r} requires a positive compiled D."
+        )
+    return f"{D}D"
+
+
+def callgrind_binary_path(cpp_case: str, D: int | None) -> Path:
+    cpp_case_def = get_cpp_case(cpp_case)
+    dimension_label = _compiled_dimension_label(cpp_case, D)
+    return BIN_DIR / (
+        f"profile_{cpp_case_def.name}_callgrind_{dimension_label}.bin"
+    )
 
 
 def spill_detector_assembly_path(
     cpp_case: str,
-    D: int,
+    D: int | None,
     out_dir: str | Path | None = None,
     gmm_covariance_type: str | None = None,
 ) -> Path:
@@ -196,11 +225,14 @@ def spill_detector_assembly_path(
         if cpp_case_def.needs_gmm_init and gmm_covariance_type
         else ""
     )
-    return root / f"asm.{cpp_case_def.name}{covariance_suffix}.{D}D.s"
+    dimension_label = _compiled_dimension_label(cpp_case, D)
+    return root / (
+        f"asm.{cpp_case_def.name}{covariance_suffix}.{dimension_label}.s"
+    )
 
 
 def cpp_compile_command(
-    D: int,
+    D: int | None,
     cpp_case: str,
     mode: str,
     output: str | Path | None = None,
@@ -227,6 +259,7 @@ def cpp_compile_command(
         raise ValueError(f"Unknown C++ benchmark mode '{mode}'")
 
     cpp_case_def = get_cpp_case(cpp_case)
+    _compiled_dimension_label(cpp_case, D)
 
     return [
         "g++-14",
@@ -237,7 +270,11 @@ def cpp_compile_command(
         "-std=c++20",
         "-I../eve/include",
         "-I../nanobench/src/include",
-        f"-DTUPLE_SIZE={D}",
+        *(
+            []
+            if cpp_case_def.is_runtime_dimensional
+            else [f"-DTUPLE_SIZE={D}"]
+        ),
         "-DKMEANS_N_GROUP=2",
         "-DKMEANS_K_TILE=5",
         "-DKMEANS_PP_N_VECTORS=2",

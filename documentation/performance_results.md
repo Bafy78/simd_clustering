@@ -32,7 +32,7 @@ In low K, this plateauing is more pronounced, and depends on some kind of uninte
 
 #### Other
 
-* The executable file size of the dynamic-D variant stays approximately constant, while the static-D one increases linearly with $D$, but still with very reasonnable sizes: around 0.25 Mb in Dimension 1, compared to 1.7 Mb in Dimension 90. \
+* The executable file size of the dynamic-D variant is constant as it isn't compile-time-aware of $D$, while the static-D one increases linearly with $D$, but still with very reasonnable sizes: around 0.25 Mb in Dimension 1, compared to 1.7 Mb in Dimension 90. \
 The auto variant is at first the sum of both, until it drops the inclusion of static-D when it reaches the $D=50$ hardcoded threshold.
 
 ## GMM EM

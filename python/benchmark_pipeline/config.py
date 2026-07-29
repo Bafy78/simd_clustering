@@ -122,7 +122,7 @@ def default_config() -> BenchmarkConfig:
                     ),
                 ),
                 CachegrindExclusionRule(
-                    min_samples=500_000,
+                    min_samples=300_000,
                     reason=("Too slow and we can infer from the rest of the data well enough"),
                 ),
                 CachegrindExclusionRule(

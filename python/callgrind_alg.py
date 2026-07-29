@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 
+from benchmark_metadata import FULL_STAGE_KEY
 from benchmark_pipeline.cachegrind import CACHEGRIND_RESULTS_DIR, require_cachegrind_tools
 from benchmark_pipeline.config import PipelineOptions
 from benchmark_pipeline.cpp_cases import CPP_CASES, get_cpp_case
@@ -66,7 +67,7 @@ def main() -> None:
     parser.add_argument("--skip-compile", action="store_true")
     parser.add_argument("--skip-generate", action="store_true")
     parser.add_argument("--datasets-dir", default=str(DATASETS_DIR))
-    parser.add_argument("--out-dir", type=Path, default=repo_path(CACHEGRIND_RESULTS_DIR))
+    parser.add_argument("--out-dir", type=Path, default=repo_path(str(CACHEGRIND_RESULTS_DIR)))
 
     # Optional explicit cache model. Example:
     # --I1 32768,8,64 --D1 32768,8,64 --LL 33554432,16,64
@@ -95,7 +96,8 @@ def main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.skip_compile:
-        compile_callgrind_binaries(args.D, (args.cpp_case,))
+        compiled_D = None if target.is_runtime_dimensional else args.D
+        compile_callgrind_binaries(compiled_D, (args.cpp_case,))
 
     setup_gmm_covariance_types = (
         (args.gmm_covariance_type,) if target.needs_gmm_init else ()
@@ -113,6 +115,7 @@ def main() -> None:
     task = build_cachegrind_task(
         case=case,
         cpp_case=args.cpp_case,
+        stage_key=FULL_STAGE_KEY,
         artifacts=BenchmarkArtifacts.for_case(case, datasets_dir),
         options=_single_cachegrind_options(args),
         params_key=params_key,

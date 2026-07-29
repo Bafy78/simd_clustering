@@ -5,7 +5,6 @@
 #include <span>
 #include <utility>
 #include <vector>
-#include <array>
 
 #include <eve/module/core.hpp>
 #include <eve/wide.hpp>
@@ -13,26 +12,26 @@
 #include "../core.hpp"
 #include "layout.hpp"
 
-template<std::size_t D>
 inline void add_sample_to_sum_row_major(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     aligned_float_vector& sums_row_major,
     std::size_t k,
     std::size_t n
 ) {
+    const std::size_t D = samples.D;
     float* dst = sums_row_major.data() + k * D;
 
     for (std::size_t d = 0; d < D; ++d)
         dst[d] += samples.dimension(d)[n];
 }
 
-template<std::size_t D>
 inline void subtract_sample_from_sum_row_major(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     aligned_float_vector& sums_row_major,
     std::size_t k,
     std::size_t n
 ) {
+    const std::size_t D = samples.D;
     float* dst = sums_row_major.data() + k * D;
 
     for (std::size_t d = 0; d < D; ++d)
@@ -42,13 +41,13 @@ inline void subtract_sample_from_sum_row_major(
 #include "./assignment_centroid_tiled.hpp"
 #include "./assignment_micro_gemm.hpp"
 
-template<std::size_t D>
 inline float sample_to_centroid_dist_sq(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::size_t n,
     std::span<const float> centroids_row_major,
     std::size_t centroid_k
 ) {
+    const std::size_t D = samples.D;
     const float* centroid = centroids_row_major.data() + centroid_k * D;
 
     float dist = 0.0f;
@@ -61,23 +60,22 @@ inline float sample_to_centroid_dist_sq(
     return dist;
 }
 
-template<std::size_t D>
 inline bool resolve_dead_centroids(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const int> assignments,
     std::span<const float> old_centroids_row_major,
     std::span<float> sums_row_major,
     std::span<int> counts
 ) {
     struct ops_t {
-        samples_soa_view<D> samples;
+        samples_soa_view samples;
         std::span<const float> old_centroids_row_major;
         std::span<float> sums_row_major;
 
         std::size_t N() const { return samples.N; }
 
         float distance_to_old_centroid(std::size_t n, std::size_t old_k) const {
-            return sample_to_centroid_dist_sq<D>(
+            return sample_to_centroid_dist_sq(
                 samples,
                 n,
                 old_centroids_row_major,
@@ -90,6 +88,7 @@ inline bool resolve_dead_centroids(
             std::size_t new_k,
             std::size_t n
         ) {
+            const std::size_t D = samples.D;
             float* old_sum = sums_row_major.data() + old_k * D;
             float* new_sum = sums_row_major.data() + new_k * D;
 
@@ -110,17 +109,16 @@ inline bool resolve_dead_centroids(
     );
 }
 
-template<std::size_t D>
 inline kmeans::centroid_update_result update_centroids(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const int> assignments,
-    centroids_storage<D>& centroids,
+    centroids_storage& centroids,
     aligned_float_vector& sums_row_major,
     aligned_int_vector& counts
 ) {
     struct ops_t {
-        samples_soa_view<D> samples;
-        centroids_storage<D>& centroids;
+        samples_soa_view samples;
+        centroids_storage& centroids;
         aligned_float_vector& sums_row_major;
 
         std::size_t N() const { return samples.N; }
@@ -131,11 +129,11 @@ inline kmeans::centroid_update_result update_centroids(
         }
 
         void add_sample_to_sum(std::size_t k, std::size_t n) {
-            add_sample_to_sum_row_major<D>(samples, sums_row_major, k, n);
+            add_sample_to_sum_row_major(samples, sums_row_major, k, n);
         }
 
         bool resolve_dead_centroids(std::span<const int> assignments, std::span<int> counts) {
-            return ::resolve_dead_centroids<D>(
+            return ::resolve_dead_centroids(
                 samples,
                 assignments,
                 std::span<const float>{centroids.row_major},
@@ -145,6 +143,7 @@ inline kmeans::centroid_update_result update_centroids(
         }
 
         float write_centroid_from_sum(std::size_t k, int count) {
+            const std::size_t D = samples.D;
             const float inv_count = 1.0f / static_cast<float>(count);
 
             const float* src = sums_row_major.data() + k * D;
@@ -174,34 +173,41 @@ inline kmeans::centroid_update_result update_centroids(
     );
 }
 
-template<std::size_t D, class AssignmentBackend>
+template<class AssignmentBackend>
 struct dynamic_kmeans_backend {
     using assignment_vector = aligned_int_vector;
     using counts_vector = aligned_int_vector;
 
-    samples_soa_view<D> original_samples;
+    samples_soa_view original_samples;
 
-    samples_soa_storage<D> centered_samples_storage;
-    samples_soa_view<D> samples;
-    centroids_storage<D>& centroids;
+    samples_soa_storage centered_samples_storage;
+    samples_soa_view samples;
+    centroids_storage& centroids;
 
     aligned_float_vector sums_row_major;
     kmeans::incremental_centroid_update_state<assignment_vector> incremental_update;
-    std::array<float, D> dimension_mean;
+    aligned_float_vector dimension_mean;
 
     AssignmentBackend assignment_backend;
 
     dynamic_kmeans_backend(
-        samples_soa_view<D> samples_,
-        centroids_storage<D>& centroids_,
+        samples_soa_view samples_,
+        centroids_storage& centroids_,
         AssignmentBackend assignment_backend_
     )
      : original_samples(samples_),
-      centered_samples_storage(samples_.N),
+      centered_samples_storage(samples_.N, samples_.D),
       samples(centered_samples_storage.view()),
       centroids(centroids_),
-      sums_row_major(centroids_.K * D, 0.0f),
+      sums_row_major(
+          checked_size_product(
+              {centroids_.K, centroids_.D},
+              "K-Means centroid sums"
+          ),
+          0.0f
+      ),
       incremental_update(centroids_.K),
+      dimension_mean(samples_.D, 0.0f),
       assignment_backend(std::move(assignment_backend_)) {
     }
 
@@ -211,13 +217,13 @@ struct dynamic_kmeans_backend {
         const std::size_t N = original_samples.N;
 
         if (N == 0) {
-            dimension_mean.fill(0.0f);
+            std::fill(dimension_mean.begin(), dimension_mean.end(), 0.0f);
             return;
         }
 
         const float inv_N = 1.0f / static_cast<float>(N);
 
-        for (std::size_t d = 0; d < D; ++d) {
+        for (std::size_t d = 0; d < samples.D; ++d) {
             const float* src = original_samples.dimension(d);
 
             wide_f sum_v = wide_zero_f;
@@ -242,6 +248,7 @@ struct dynamic_kmeans_backend {
     float copy_centered_samples_from_original_and_compute_scaled_tolerance(float tol) {
         constexpr std::size_t card = simd_cardinal();
         const std::size_t N = samples.N;
+        const std::size_t D = samples.D;
 
         float total_variance = 0.0f;
 
@@ -307,6 +314,7 @@ struct dynamic_kmeans_backend {
     }
 
     void subtract_dimension_mean_from_centroids() {
+        const std::size_t D = samples.D;
         for (std::size_t k = 0; k < centroids.K; ++k) {
             for (std::size_t d = 0; d < D; ++d) 
                 centroids.row(k, d) -= dimension_mean[d];
@@ -314,6 +322,7 @@ struct dynamic_kmeans_backend {
     }
 
     void add_dimension_mean_to_centroids() {
+        const std::size_t D = samples.D;
         for (std::size_t k = 0; k < centroids.K; ++k) {
             for (std::size_t d = 0; d < D; ++d)
                 centroids.row(k, d) += dimension_mean[d];
@@ -357,11 +366,11 @@ struct dynamic_kmeans_backend {
     }
 
     void add_sample_to_sum(std::size_t k, std::size_t n) {
-        add_sample_to_sum_row_major<D>(samples, sums_row_major, k, n);
+        add_sample_to_sum_row_major(samples, sums_row_major, k, n);
     }
 
     void subtract_sample_from_sum(std::size_t k, std::size_t n) {
-        subtract_sample_from_sum_row_major<D>(samples, sums_row_major, k, n);
+        subtract_sample_from_sum_row_major(samples, sums_row_major, k, n);
     }
 
     bool resolve_dead_centroids_and_mark_dirty(
@@ -374,7 +383,7 @@ struct dynamic_kmeans_backend {
             std::size_t N() const { return backend.samples.N; }
 
             float distance_to_old_centroid(std::size_t n, std::size_t old_k) const {
-                return sample_to_centroid_dist_sq<D>(
+                return sample_to_centroid_dist_sq(
                     backend.samples,
                     n,
                     std::span<const float>{backend.centroids.row_major},
@@ -387,13 +396,14 @@ struct dynamic_kmeans_backend {
                 std::size_t new_k,
                 std::size_t n
             ) {
-                subtract_sample_from_sum_row_major<D>(
+                subtract_sample_from_sum_row_major(
                     backend.samples,
                     backend.sums_row_major,
                     old_k,
                     n
                 );
 
+                const std::size_t D = backend.samples.D;
                 float* new_sum = backend.sums_row_major.data() + new_k * D;
                 for (std::size_t d = 0; d < D; ++d) {
                     new_sum[d] = backend.samples.dimension(d)[n];
@@ -414,6 +424,7 @@ struct dynamic_kmeans_backend {
     }
 
     float write_dirty_centroids(std::span<const int> counts) {
+        const std::size_t D = samples.D;
         float shift_sq = 0.0f;
 
         for (int dirty_k : incremental_update.dirty_clusters_span()) {
@@ -449,7 +460,7 @@ struct dynamic_kmeans_backend {
         const assignment_vector& assignments,
         counts_vector& counts
     ) {
-        return ::update_centroids<D>(
+        return ::update_centroids(
             samples,
             std::span<const int>{assignments},
             centroids,
@@ -473,26 +484,24 @@ struct dynamic_kmeans_backend {
     }
 };
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 using centroid_tiled_kmeans_backend = dynamic_kmeans_backend<
-    D,
-    centroid_tiled_assignment_backend<D, K_TILE>
+    centroid_tiled_assignment_backend<K_TILE>
 >;
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 aligned_int_vector k_means_centroid_tiled(
-    samples_soa_view<D> samples,
-    centroids_storage<D>& centroids,
+    samples_soa_view samples,
+    centroids_storage& centroids,
     int& out_algorithm_iterations,
     int max_iterations = 300,
     float tol = 1e-4f
 ) {
-    static_assert(D > 0);
     static_assert(K_TILE > 0);
-    centroid_tiled_kmeans_backend<D, K_TILE> backend{
+    centroid_tiled_kmeans_backend<K_TILE> backend{
         samples,
         centroids,
-        centroid_tiled_assignment_backend<D, K_TILE>{}
+        centroid_tiled_assignment_backend<K_TILE>{}
     };
 
     return kmeans::k_means_core(
@@ -503,28 +512,26 @@ aligned_int_vector k_means_centroid_tiled(
     );
 }
 
-template<std::size_t D, std::size_t N_VECTORS, std::size_t K_TILE>
+template<std::size_t N_VECTORS, std::size_t K_TILE>
 using micro_gemm_kmeans_backend = dynamic_kmeans_backend<
-    D,
-    micro_gemm_assignment_backend<D, N_VECTORS, K_TILE>
+    micro_gemm_assignment_backend<N_VECTORS, K_TILE>
 >;
 
-template<std::size_t D, std::size_t N_VECTORS, std::size_t K_TILE>
+template<std::size_t N_VECTORS, std::size_t K_TILE>
 aligned_int_vector k_means_micro_gemm(
-    samples_soa_view<D> samples,
-    centroids_storage<D>& centroids,
+    samples_soa_view samples,
+    centroids_storage& centroids,
     int& out_algorithm_iterations,
     int max_iterations = 300,
     float tol = 1e-4f
 ) {
-    static_assert(D > 0);
     static_assert(K_TILE > 0);
     static_assert(N_VECTORS > 0);
 
-    micro_gemm_kmeans_backend<D, N_VECTORS, K_TILE> backend{
+    micro_gemm_kmeans_backend<N_VECTORS, K_TILE> backend{
         samples,
         centroids,
-        micro_gemm_assignment_backend<D, N_VECTORS, K_TILE>{}
+        micro_gemm_assignment_backend<N_VECTORS, K_TILE>{}
     };
 
     return kmeans::k_means_core(

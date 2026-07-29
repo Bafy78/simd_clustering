@@ -8,33 +8,38 @@
 
 #include "../../io/binary.hpp"
 #include "../../layout/dynamic_soa.hpp"
-#include "../../layout/static_soa.hpp"
 
 // GMM-specific input helpers for the dynamic-D kernels.
 //
 // The dynamic GMM backend consumes samples as dimension-major SoA and means as
-// row-major [component][dimension] scalars. Metrics still use the static Kumi
-// representation, so this header also provides a row-major -> static mean
-// conversion helper.
+// row-major [component][dimension] scalars.
 
-template<std::size_t D>
-void check_dynamic_gmm_aos_size(
+inline void check_dynamic_gmm_aos_size(
     std::span<const float> aos,
     std::size_t rows,
+    std::size_t D,
     const char* label
 ) {
-    if (aos.size() != rows * D) {
+    if (D == 0) {
+        throw std::runtime_error(std::string(label) + " dimension count must be positive");
+    }
+
+    if (aos.size() != checked_size_product({rows, D}, label)) {
         throw std::runtime_error(std::string(label) + " AoS buffer has unexpected size");
     }
 }
 
-template<std::size_t D>
-void copy_aos_to_dynamic_gmm_samples(
+inline void copy_aos_to_dynamic_gmm_samples(
     std::span<const float> aos,
     std::size_t N,
-    samples_soa_storage<D>& samples
+    std::size_t D,
+    samples_soa_storage& samples
 ) {
-    check_dynamic_gmm_aos_size<D>(aos, N, "samples");
+    check_dynamic_gmm_aos_size(aos, N, D, "samples");
+
+    if (samples.D != D) {
+        throw std::runtime_error("Dynamic GMM sample storage dimension mismatch");
+    }
 
     if (samples.N != N) {
         samples.resize(N);
@@ -47,24 +52,26 @@ void copy_aos_to_dynamic_gmm_samples(
     }
 }
 
-template<std::size_t D>
-samples_soa_storage<D> make_dynamic_gmm_samples_from_aos(
+inline samples_soa_storage make_dynamic_gmm_samples_from_aos(
     std::span<const float> aos,
-    std::size_t N
+    std::size_t N,
+    std::size_t D
 ) {
-    samples_soa_storage<D> out(N);
-    copy_aos_to_dynamic_gmm_samples<D>(aos, N, out);
+    samples_soa_storage out(N, D);
+    copy_aos_to_dynamic_gmm_samples(aos, N, D, out);
     return out;
 }
 
-template<std::size_t D>
-aligned_float_vector make_dynamic_gmm_means_from_aos(
+inline aligned_float_vector make_dynamic_gmm_means_from_aos(
     std::span<const float> aos,
-    std::size_t K
+    std::size_t K,
+    std::size_t D
 ) {
-    check_dynamic_gmm_aos_size<D>(aos, K, "means");
+    check_dynamic_gmm_aos_size(aos, K, D, "means");
 
-    aligned_float_vector out(K * D);
+    aligned_float_vector out(
+        checked_size_product({K, D}, "Dynamic GMM means")
+    );
 
     for (std::size_t k = 0; k < K; ++k) {
         for (std::size_t d = 0; d < D; ++d) {
@@ -75,47 +82,19 @@ aligned_float_vector make_dynamic_gmm_means_from_aos(
     return out;
 }
 
-template<std::size_t D>
-std::vector<static_sample_type<D>> make_static_gmm_means_from_dynamic(
-    const aligned_float_vector& means_row_major,
-    std::size_t K
-) {
-    if (means_row_major.size() != K * D) {
-        throw std::runtime_error("Dynamic GMM mean count must be cluster count times dimension count");
-    }
-
-    std::vector<static_sample_type<D>> out(K);
-
-    for (std::size_t k = 0; k < K; ++k) {
-        static_sample_type<D> sample{};
-
-        kumi::for_each_index(
-            [&](auto index, auto& value) {
-                constexpr std::size_t d = decltype(index)::value;
-                value = means_row_major[k * D + d];
-            },
-            sample
-        );
-
-        out[k] = sample;
-    }
-
-    return out;
-}
-
-template<std::size_t D>
-samples_soa_storage<D> read_dynamic_gmm_samples_binary(
+inline samples_soa_storage read_dynamic_gmm_samples_binary(
     const std::string& filename,
-    std::size_t N
+    std::size_t N,
+    std::size_t D
 ) {
     auto raw_samples = read_aos_f32(filename, N, D);
-    return make_dynamic_gmm_samples_from_aos<D>(raw_samples, N);
+    return make_dynamic_gmm_samples_from_aos(raw_samples, N, D);
 }
 
-template<std::size_t D>
-aligned_float_vector read_dynamic_gmm_means_binary(
+inline aligned_float_vector read_dynamic_gmm_means_binary(
     const std::string& filename,
-    int K
+    int K,
+    std::size_t D
 ) {
     if (K <= 0) {
         throw std::runtime_error("Invalid number of GMM clusters");
@@ -127,8 +106,9 @@ aligned_float_vector read_dynamic_gmm_means_binary(
         D
     );
 
-    return make_dynamic_gmm_means_from_aos<D>(
+    return make_dynamic_gmm_means_from_aos(
         raw_means,
-        static_cast<std::size_t>(K)
+        static_cast<std::size_t>(K),
+        D
     );
 }

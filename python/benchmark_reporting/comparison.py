@@ -117,7 +117,8 @@ SPILL_MATCH_COLS = [
     COL_VARIANT,
     COL_PARAMS,
     COL_CPP_CASE,
-    COL_DIMENSIONS,
+    COL_DIMENSION_BINDING,
+    COL_COMPILED_DIMENSION,
 ]
 
 CACHEGRIND_COUNTER_COLS = [
@@ -288,6 +289,8 @@ def infer_run_context(compile_artifact_df: pd.DataFrame) -> pd.DataFrame:
         COL_COMPILER_VERSION,
         COL_ARCHITECTURE,
         COL_ARCHITECTURE_FLAG,
+        COL_DIMENSION_BINDING,
+        COL_COMPILED_DIMENSION,
         COL_CPP_CASE,
         COL_PHASE,
         COL_STAGE,

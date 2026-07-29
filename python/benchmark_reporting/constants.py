@@ -48,6 +48,8 @@ COL_COMPILER_EXECUTABLE = "Compiler Executable"
 COL_COMPILER_VERSION = "Compiler Version"
 COL_ARCHITECTURE = "Architecture"
 COL_ARCHITECTURE_FLAG = "Architecture Flag"
+COL_DIMENSION_BINDING = "Dimension Binding"
+COL_COMPILED_DIMENSION = "Compiled D"
 COL_EXECUTABLE_SIZE_BYTES = "Executable Size Bytes"
 COL_EXECUTABLE_SIZE_MIB = "Executable Size MiB"
 

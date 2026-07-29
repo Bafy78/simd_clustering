@@ -95,6 +95,11 @@ class BenchmarkCase:
     feature_columns: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.D <= 0:
+            raise ValueError(
+                f"Benchmark dimension count must be positive; got {self.D}."
+            )
+
         validate_dataset_key(self.dataset)
         if self.dataset_source_kind not in SUPPORTED_DATASET_SOURCE_KINDS:
             raise ValueError(
@@ -729,6 +734,8 @@ def cpp_case_runtime_args(
         for artifact_key in stage_spec.input_artifact_keys
     )
     command_args.append(str(case.N))
+    if case_info.is_runtime_dimensional:
+        command_args.append(str(case.D))
 
     if case_info.phase_key == "hdbscan":
         # HDBSCAN uses K from the global config as min_samples/min_cluster_size.
@@ -1003,7 +1010,8 @@ def build_cachegrind_task(
         D1=options.cachegrind_D1,
         LL=options.cachegrind_LL,
     )
-    command.append(str(callgrind_binary_path(cpp_case, case.D)))
+    compiled_D = None if case_info.is_runtime_dimensional else case.D
+    command.append(str(callgrind_binary_path(cpp_case, compiled_D)))
     command.extend(
         cpp_case_runtime_args(
             cpp_case=cpp_case,

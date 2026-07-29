@@ -98,8 +98,36 @@ constexpr std::size_t full_covariance_triangle_size(std::size_t dimensions) {
     return dimensions * (dimensions + 1) / 2;
 }
 
+inline std::size_t checked_full_covariance_triangle_size(
+    std::size_t dimensions
+) {
+    if (dimensions == 0) {
+        throw std::invalid_argument(
+            "Full covariance dimension count must be positive"
+        );
+    }
+
+    if (dimensions == std::numeric_limits<std::size_t>::max()) {
+        throw std::length_error("Full covariance triangle size overflow");
+    }
+
+    const std::size_t lhs =
+        dimensions % 2 == 0 ? dimensions / 2 : dimensions;
+    const std::size_t rhs =
+        dimensions % 2 == 0 ? dimensions + 1 : (dimensions + 1) / 2;
+
+    if (lhs > std::numeric_limits<std::size_t>::max() / rhs) {
+        throw std::length_error("Full covariance triangle size overflow");
+    }
+
+    return lhs * rhs;
+}
+
 constexpr std::size_t full_covariance_triangle_offset(std::size_t row, std::size_t col) {
-    return row * (row + 1) / 2 + col;
+    const std::size_t row_base = row % 2 == 0
+        ? (row / 2) * (row + 1)
+        : row * ((row + 1) / 2);
+    return row_base + col;
 }
 
 inline float full_covariance_score_quadratic_coefficient(
@@ -124,6 +152,60 @@ inline bool full_covariance_entries_are_close(float lhs, float rhs) {
     // magnitude as the relative-tolerance scale for the unordered pair.
     const float scale = std::min(std::abs(lhs), std::abs(rhs));
     return std::abs(lhs - rhs) <= symmetry_atol + symmetry_rtol * scale;
+}
+
+inline std::size_t checked_full_covariance_square_size(std::size_t D) {
+    if (D == 0) {
+        throw std::invalid_argument(
+            "Full covariance dimension count must be positive"
+        );
+    }
+
+    if (D > std::numeric_limits<std::size_t>::max() / D) {
+        throw std::length_error("Full covariance matrix size overflow");
+    }
+
+    return D * D;
+}
+
+inline void validate_symmetric_full_precision_matrix(
+    std::span<const float> precision,
+    std::size_t D,
+    std::size_t cluster,
+    const char* label
+) {
+    if (precision.size() != checked_full_covariance_square_size(D)) {
+        throw std::runtime_error(
+            std::string(label) + " matrix has unexpected size"
+        );
+    }
+
+    for (std::size_t row = 0; row < D; ++row) {
+        for (std::size_t col = 0; col < row; ++col) {
+            const float lower = precision[row * D + col];
+            const float upper = precision[col * D + row];
+
+            if (!full_covariance_entries_are_close(lower, upper)) {
+                throw std::runtime_error(
+                    std::string(label)
+                    + " must be symmetric; cluster "
+                    + std::to_string(cluster)
+                    + ", entries ("
+                    + std::to_string(row)
+                    + ", "
+                    + std::to_string(col)
+                    + ") and ("
+                    + std::to_string(col)
+                    + ", "
+                    + std::to_string(row)
+                    + ") differ: "
+                    + std::to_string(lower)
+                    + " vs "
+                    + std::to_string(upper)
+                );
+            }
+        }
+    }
 }
 
 template<std::size_t D>
@@ -191,6 +273,154 @@ inline bool full_covariance_diagonal_variance_is_suspicious(
         / tolerated_covariance_relative_error;
 
     return std::abs(raw_variance) / cancellation_scale < cancellation_threshold;
+}
+
+inline float cholesky_decompose_spd_matrix(
+    std::span<const float> matrix,
+    std::size_t D,
+    std::span<float> cholesky,
+    const char* label
+) {
+    const std::size_t matrix_size = checked_full_covariance_square_size(D);
+    if (matrix.size() != matrix_size || cholesky.size() != matrix_size) {
+        throw std::runtime_error(
+            std::string(label) + " matrix or Cholesky workspace has unexpected size"
+        );
+    }
+
+    std::fill(cholesky.begin(), cholesky.end(), 0.0f);
+
+    float logdet = 0.0f;
+
+    for (std::size_t row = 0; row < D; ++row) {
+        for (std::size_t col = 0; col <= row; ++col) {
+            float sum = matrix[row * D + col];
+
+            for (std::size_t m = 0; m < col; ++m) {
+                sum -= cholesky[row * D + m] * cholesky[col * D + m];
+            }
+
+            if (row == col) {
+                if (!(sum > 0.0f) || !std::isfinite(sum)) {
+                    throw std::runtime_error(
+                        std::string(label)
+                        + " is not positive definite while computing Cholesky pivot at index "
+                        + std::to_string(row)
+                        + "; pivot value = "
+                        + std::to_string(sum)
+                        + "; try increasing reg_covar"
+                    );
+                }
+
+                cholesky[row * D + col] = std::sqrt(sum);
+                logdet += 2.0f * std::log(cholesky[row * D + col]);
+            } else {
+                cholesky[row * D + col] =
+                    sum / cholesky[col * D + col];
+            }
+        }
+    }
+
+    return logdet;
+}
+
+inline float logdet_spd_matrix(
+    std::span<const float> matrix,
+    std::size_t D,
+    std::span<float> cholesky_workspace,
+    const char* label
+) {
+    return cholesky_decompose_spd_matrix(
+        matrix,
+        D,
+        cholesky_workspace,
+        label
+    );
+}
+
+inline float invert_spd_matrix(
+    std::span<const float> matrix,
+    std::size_t D,
+    std::span<float> inverse,
+    std::span<float> cholesky_workspace,
+    std::span<float> inverse_cholesky_workspace,
+    const char* label
+) {
+    const std::size_t matrix_size = checked_full_covariance_square_size(D);
+    if (
+        matrix.size() != matrix_size
+        || inverse.size() != matrix_size
+        || cholesky_workspace.size() != matrix_size
+        || inverse_cholesky_workspace.size() != matrix_size
+    ) {
+        throw std::runtime_error(
+            std::string(label) + " matrix or inversion workspace has unexpected size"
+        );
+    }
+
+    std::fill(
+        inverse_cholesky_workspace.begin(),
+        inverse_cholesky_workspace.end(),
+        0.0f
+    );
+
+    const float logdet = cholesky_decompose_spd_matrix(
+        matrix,
+        D,
+        cholesky_workspace,
+        label
+    );
+
+    for (std::size_t i = 0; i < D; ++i) {
+        inverse_cholesky_workspace[i * D + i] =
+            1.0f / cholesky_workspace[i * D + i];
+
+        for (std::size_t j = 0; j < i; ++j) {
+            float sum = 0.0f;
+
+            for (std::size_t m = j; m < i; ++m) {
+                sum += cholesky_workspace[i * D + m]
+                    * inverse_cholesky_workspace[m * D + j];
+            }
+
+            inverse_cholesky_workspace[i * D + j] =
+                -sum / cholesky_workspace[i * D + i];
+        }
+    }
+
+    for (std::size_t row = 0; row < D; ++row) {
+        for (std::size_t col = 0; col <= row; ++col) {
+            float value = 0.0f;
+
+            for (std::size_t m = row; m < D; ++m) {
+                value += inverse_cholesky_workspace[m * D + row]
+                    * inverse_cholesky_workspace[m * D + col];
+            }
+
+            inverse[row * D + col] = value;
+            inverse[col * D + row] = value;
+        }
+    }
+
+    return logdet;
+}
+
+inline float invert_spd_matrix(
+    std::span<float> matrix,
+    std::size_t D,
+    std::span<float> inverse,
+    std::span<float> cholesky_workspace,
+    std::span<float> inverse_cholesky_workspace,
+    const char* label
+) {
+    return invert_spd_matrix(
+        std::span<const float>(matrix.data(), matrix.size()),
+        D,
+        inverse,
+        cholesky_workspace,
+        inverse_cholesky_workspace,
+        label
+    );
 }
 
 template<std::size_t D>

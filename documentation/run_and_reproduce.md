@@ -60,7 +60,7 @@ The runner executes the phases described in [Main supported algorithmic phases](
 python python/benchmark_orchestrator.py
 ```
 
-The orchestrator prepares the datasets directory, compiles the required C++ cases for each configured dimension, then executes the configured task graph for each configured dataset/`(D, N, K)` case. When `run_cachegrind` is enabled, it also compiles the Callgrind entry points for each needed C++ case/dimension and runs one Cachegrind pass for each non-excluded `dataset/D/N/K × phase × stage × C++ case × parameterization` target.
+The orchestrator prepares the datasets directory, compiles each pure dynamic C++ case once, compiles static-D cases for each configured dimension, then executes the configured task graph for each configured dataset/`(D, N, K)` case. When `run_cachegrind` is enabled, it also compiles the Callgrind entry points for each needed C++ case/dimension and runs one Cachegrind pass for each non-excluded `dataset/D/N/K × phase × stage × C++ case × parameterization` target.
 
 Raw timing and metrics files are written under `datasets/`. Temporary binary input files are created during each configuration run and removed by the normal orchestrator. Running the orchestrator deletes the existing datasets directory before starting.
 

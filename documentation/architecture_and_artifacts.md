@@ -66,6 +66,7 @@ to compile instructions, benchmark case headers, case types, mode-specific build
 * `phase_key`, such as `lloyd` or `gmm`;
 * `stage_key`, usually `full`; HDBSCAN also uses staged keys for `distance`, `mst`, `linkage`,... ;
 * `variant_key`, such as `static`, `dynamic`, or `auto`;
+* `dimension_binding`, either `compile_time` or `runtime`;
 * `primary_input_artifact_key`, which identifies which logical setup artifact is passed to the case;
 * GMM covariance support for cases that do not implement every covariance type.
 
@@ -87,7 +88,7 @@ Lifecycle:
    * Materialize each configured input dataset and initialization artifacts shared by C++ and Python. The dataset step supports synthetic `make_blobs` inputs plus configured real dataset sources such as local/URL dense arrays, OpenML, UCI, or Hugging Face. K-Means++ initial centers are generated after materialization. GMM initialization is generated only when at least one GMM task is enabled: weights and means are shared across covariance types, while precision files are generated only for the requested covariance types.
 
 3. **C++ compilation**
-   * Compile the required benchmark binaries for the selected cases and dimensions. As the pipeline is running the dimensions as the main loop, compilation is done once per dimension.
+   * Compile each required pure dynamic benchmark binary once for the whole sweep. Compile static-D binaries once per required dimension.
    * Immediately after each successful compile, record the resolved target architecture and executable size in `datasets/compile_artifacts.json`. This is done at compile time because the nanobench binary path is per C++ case and is overwritten by the next dimension.
 
 4. **Benchmark execution**
@@ -133,6 +134,8 @@ The [standalone callgrind tool](../python/callgrind_alg.py) compiles a selected 
 ### Spill detection
 
 The [spill detector tool](../python/spill_detector.py) compiles selected C++ cases to assembly and scans for stack spill/reload patterns with a regex.
+
+Static-D cases are scanned once per compiled dimension. Pure dynamic-D cases are scanned once per case and alg param because their generated assembly is shared across runtime `D` values.
 
 What it flags should not be interpreted as confirmed harmful spills, but some kind of heuristic: these might be a spill, and if there are many of them, it might be pathological of high register pressure.
 

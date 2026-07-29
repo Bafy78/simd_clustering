@@ -23,6 +23,7 @@ from benchmark_pipeline.runner import (
     execute_pipeline,
     prepare_datasets_dir,
 )
+from benchmark_pipeline.cpp_cases import get_cpp_case
 from benchmark_pipeline.tasks import (
     BenchmarkCase,
     CppTarget,
@@ -110,6 +111,22 @@ def cachegrind_cpp_cases_for_dimension(
     return {
         target.cpp_case
         for target in _targets_for_dimension(config, D, cases, active_cachegrind_targets_for_case)
+    }
+
+
+def _runtime_dimensional_cases(cpp_cases: Iterable[str]) -> set[str]:
+    return {
+        cpp_case
+        for cpp_case in cpp_cases
+        if get_cpp_case(cpp_case).is_runtime_dimensional
+    }
+
+
+def _compile_time_cases(cpp_cases: Iterable[str]) -> set[str]:
+    return {
+        cpp_case
+        for cpp_case in cpp_cases
+        if not get_cpp_case(cpp_case).is_runtime_dimensional
     }
 
 
@@ -207,20 +224,45 @@ def run_benchmark_suite(config: BenchmarkConfig) -> None:
     write_benchmark_exclusion_manifest(config, datasets_dir)
 
     cases = list(_iter_config_cases(config))
+    dimensions = sorted({case.D for case in cases})
 
-    for D in sorted({case.D for case in cases}):
+    all_cpp_cases = {
+        cpp_case
+        for D in dimensions
+        for cpp_case in cpp_cases_for_dimension(config, D, cases)
+    }
+    compile_cpp_binaries(
+        None,
+        _runtime_dimensional_cases(all_cpp_cases),
+        datasets_dir=datasets_dir,
+    )
+
+    if config.pipeline.run_cachegrind:
+        all_cachegrind_cases = {
+            cpp_case
+            for D in dimensions
+            for cpp_case in cachegrind_cpp_cases_for_dimension(config, D, cases)
+        }
+        compile_callgrind_binaries(
+            None,
+            _runtime_dimensional_cases(all_cachegrind_cases),
+        )
+
+    for D in dimensions:
         cases_for_D = _cases_for_dimension(cases, D)
 
         compile_cpp_binaries(
             D,
-            cpp_cases_for_dimension(config, D, cases_for_D),
+            _compile_time_cases(cpp_cases_for_dimension(config, D, cases_for_D)),
             datasets_dir=datasets_dir,
         )
 
         if config.pipeline.run_cachegrind:
             compile_callgrind_binaries(
                 D,
-                cachegrind_cpp_cases_for_dimension(config, D, cases_for_D),
+                _compile_time_cases(
+                    cachegrind_cpp_cases_for_dimension(config, D, cases_for_D)
+                ),
             )
 
         for case in sorted(cases_for_D):

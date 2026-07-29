@@ -138,13 +138,25 @@ def resolved_compiled_architecture(command: list[str]) -> str:
 
 def compile_artifact_record(
     *,
-    D: int,
+    compiled_D: int | None,
     cpp_case: str,
     command: list[str],
     binary_path: str | Path,
 ) -> dict[str, Any]:
     case = get_cpp_case(cpp_case)
     binary = Path(binary_path)
+
+    if case.is_runtime_dimensional:
+        if compiled_D is not None:
+            raise ValueError(
+                f"Runtime-dimensional C++ case {case.name!r} must not have a "
+                "compiled dimension."
+            )
+    elif compiled_D is None or compiled_D <= 0:
+        raise ValueError(
+            f"Compile-time C++ case {case.name!r} requires a positive compiled "
+            "dimension."
+        )
 
     if not binary.exists():
         raise FileNotFoundError(f"Compiled binary not found: {binary}")
@@ -159,7 +171,8 @@ def compile_artifact_record(
     option, value = architecture_option
 
     return {
-        "D": int(D),
+        "dimension_binding": case.dimension_binding,
+        "compiled_D": None if compiled_D is None else int(compiled_D),
         "cpp_case": case.name,
         "phase_key": case.phase_key,
         "stage_keys": list(case.stage_keys),
@@ -174,16 +187,21 @@ def compile_artifact_record(
     }
 
 
-def _artifact_key(record: dict[str, Any]) -> tuple[int, str]:
-    return int(record["D"]), str(record["cpp_case"])
+def _artifact_key(record: dict[str, Any]) -> tuple[str, int, str]:
+    compiled_D = record.get("compiled_D")
+    return (
+        str(record["dimension_binding"]),
+        -1 if compiled_D is None else int(compiled_D),
+        str(record["cpp_case"]),
+    )
 
 
 def _empty_payload() -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "description": (
-            "C++ nanobench compile artifacts captured immediately after each "
-            "dimension-specific compilation."
+            "C++ nanobench compile artifacts captured once per physical binary. "
+            "Runtime-dimensional binaries have compiled_D=null."
         ),
         "records": [],
     }
@@ -199,7 +217,7 @@ def load_compile_artifacts(path: str | Path) -> dict[str, Any]:
 
     if not isinstance(payload, dict):
         raise ValueError(f"Expected compile artifact JSON object in {path}")
-    if int(payload.get("schema_version", 0)) != 1:
+    if int(payload.get("schema_version", 0)) != 2:
         raise ValueError(f"Unsupported compile artifact schema in {path}")
     if not isinstance(payload.get("records"), list):
         raise ValueError(f"Expected compile artifact records list in {path}")

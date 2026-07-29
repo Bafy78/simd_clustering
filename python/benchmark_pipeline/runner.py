@@ -279,19 +279,22 @@ def run_cachegrind_task(task: Task) -> None:
 
 
 def compile_cpp_binaries(
-    D: int,
+    compiled_D: int | None,
     cpp_cases: Iterable[str],
     *,
     datasets_dir: str | Path = DATASETS_DIR,
 ) -> None:
-    """Compiles the C++ nanobench cases for a specific dimension D."""
+    """Compile one set of C++ nanobench binaries for one compile identity."""
     cases = sorted(set(cpp_cases))
 
     if not cases:
         return
 
+    dimension_label = (
+        "runtime-dimensional" if compiled_D is None else f"{compiled_D}D"
+    )
     print(f"\n{'=' * 50}")
-    print(f"--- Compiling C++ Binaries for {D}D ---")
+    print(f"--- Compiling C++ Binaries ({dimension_label}) ---")
     print(f"{'=' * 50}")
 
     os.makedirs(os.path.dirname(nanobench_binary_path(cases[0])), exist_ok=True)
@@ -299,7 +302,11 @@ def compile_cpp_binaries(
     artifact_json = compile_artifacts_path(datasets_dir)
 
     for cpp_case in cases:
-        cmd = cpp_compile_command(D=D, cpp_case=cpp_case, mode="nanobench")
+        cmd = cpp_compile_command(
+            D=compiled_D,
+            cpp_case=cpp_case,
+            mode="nanobench",
+        )
 
         print(f"Compiling C++ nanobench case '{cpp_case}'...")
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_ROOT)
@@ -313,7 +320,7 @@ def compile_cpp_binaries(
         write_compile_artifact_record(
             artifact_json,
             compile_artifact_record(
-                D=D,
+                compiled_D=compiled_D,
                 cpp_case=cpp_case,
                 command=cmd,
                 binary_path=nanobench_binary_path(cpp_case),
@@ -322,23 +329,33 @@ def compile_cpp_binaries(
 
 
 def compile_callgrind_binaries(
-    D: int,
+    compiled_D: int | None,
     cpp_cases: Iterable[str],
 ) -> None:
-    """Compile the C++ Callgrind entry points for a specific dimension D."""
+    """Compile C++ Callgrind entry points for one compile identity."""
     cases = sorted(set(cpp_cases))
 
     if not cases:
         return
 
+    dimension_label = (
+        "runtime-dimensional" if compiled_D is None else f"{compiled_D}D"
+    )
     print(f"\n{'=' * 50}")
-    print(f"--- Compiling C++ Callgrind Binaries for {D}D ---")
+    print(f"--- Compiling C++ Callgrind Binaries ({dimension_label}) ---")
     print(f"{'=' * 50}")
 
-    os.makedirs(os.path.dirname(callgrind_binary_path(cases[0], D)), exist_ok=True)
+    os.makedirs(
+        os.path.dirname(callgrind_binary_path(cases[0], compiled_D)),
+        exist_ok=True,
+    )
 
     for cpp_case in cases:
-        cmd = cpp_compile_command(D=D, cpp_case=cpp_case, mode="callgrind")
+        cmd = cpp_compile_command(
+            D=compiled_D,
+            cpp_case=cpp_case,
+            mode="callgrind",
+        )
 
         print(f"Compiling C++ Callgrind case '{cpp_case}'...")
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_ROOT)

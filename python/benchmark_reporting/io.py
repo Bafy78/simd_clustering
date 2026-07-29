@@ -1,6 +1,6 @@
 from pathlib import Path
 import json
-from typing import Any, Iterator
+from typing import Any, Iterator, cast
 import pandas as pd
 from html import escape
 
@@ -140,6 +140,16 @@ def load_compile_artifact_summary(
         phase_key = result.get("phase_key")
         variant_key = result.get("variant_key")
         executable_size_bytes = int(result["executable_size_bytes"])
+        compiled_D = result.get("compiled_D", result.get("D"))
+        dimension_binding = str(
+            result.get(
+                "dimension_binding",
+                "runtime" if compiled_D is None else "compile_time",
+            )
+        )
+        compiled_dimension_label = (
+            "runtime" if compiled_D is None else str(int(compiled_D))
+        )
 
         for _stage_key, stage_name in _record_stage_entries(result):
             rows.append(
@@ -148,7 +158,11 @@ def load_compile_artifact_summary(
                     COL_STAGE: stage_name,
                     COL_VARIANT: _variant_display_name(variant_key),
                     COL_DATASET: str(result.get("dataset", "compile")),
-                    COL_DIMENSIONS: int(result["D"]),
+                    COL_DIMENSIONS: (
+                        pd.NA if compiled_D is None else int(compiled_D)
+                    ),
+                    COL_DIMENSION_BINDING: dimension_binding,
+                    COL_COMPILED_DIMENSION: compiled_dimension_label,
                     COL_CPP_CASE: result.get("cpp_case"),
                     COL_COMPILER_EXECUTABLE: result.get("compiler_executable"),
                     COL_COMPILER_VERSION: result.get("compiler_version"),
@@ -165,9 +179,19 @@ def load_compile_artifact_summary(
         return df
 
     df = _apply_phase_stage_categories(df)
+    dimension_series = cast(pd.Series, df[COL_DIMENSIONS])
+    df[COL_DIMENSIONS] = pd.array(dimension_series, dtype="Int64")
 
     return df.sort_values(
-        [COL_PHASE, COL_STAGE, COL_VARIANT, COL_DATASET, COL_DIMENSIONS]
+        [
+            COL_PHASE,
+            COL_STAGE,
+            COL_VARIANT,
+            COL_DATASET,
+            COL_DIMENSION_BINDING,
+            COL_DIMENSIONS,
+        ],
+        na_position="first",
     ).reset_index(drop=True)
 
 
@@ -183,6 +207,13 @@ def load_spill_detection_summary(
         cpp_case_name = result.get("cpp_case")
         phase_key, variant_key = _cpp_case_phase_variant(cpp_case_name)
         gmm_covariance_type = result.get("gmm_covariance_type")
+        compiled_D = result.get("compiled_D", result.get("D"))
+        dimension_binding = str(
+            result.get(
+                "dimension_binding",
+                "runtime" if compiled_D is None else "compile_time",
+            )
+        )
 
         rows.append(
             {
@@ -192,7 +223,13 @@ def load_spill_detection_summary(
                 COL_PARAMS: _params_display_name(gmm_covariance_type),
                 "C++ Case": cpp_case_name,
                 COL_DATASET: str(result.get("dataset", "compile")),
-                COL_DIMENSIONS: int(result.get("D")),
+                COL_DIMENSIONS: (
+                    pd.NA if compiled_D is None else int(compiled_D)
+                ),
+                COL_DIMENSION_BINDING: dimension_binding,
+                COL_COMPILED_DIMENSION: (
+                    "runtime" if compiled_D is None else str(int(compiled_D))
+                ),
                 "Candidate Reload Pairs": int(
                     result.get("candidate_reload_pairs", 0)
                 ),
@@ -204,9 +241,20 @@ def load_spill_detection_summary(
         return df
 
     df = _apply_phase_stage_categories(df)
+    dimension_series = cast(pd.Series, df[COL_DIMENSIONS])
+    df[COL_DIMENSIONS] = pd.array(dimension_series, dtype="Int64")
 
     return df.sort_values(
-        [COL_PHASE, COL_STAGE, COL_VARIANT, COL_PARAMS, COL_DATASET, COL_DIMENSIONS]
+        [
+            COL_PHASE,
+            COL_STAGE,
+            COL_VARIANT,
+            COL_PARAMS,
+            COL_DATASET,
+            COL_DIMENSION_BINDING,
+            COL_DIMENSIONS,
+        ],
+        na_position="first",
     ).reset_index(drop=True)
 
 

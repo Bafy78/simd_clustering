@@ -1,8 +1,13 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <span>
+#include <stdexcept>
+
 #include "layout.hpp"
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 struct micro_gemm_assignment_layout {
     // Tile-major centroid coefficient pack:
     //     packed[tile][d][k_in_tile]
@@ -11,13 +16,20 @@ struct micro_gemm_assignment_layout {
     aligned_float_vector centroid_norm_sq;
 
     std::size_t K = 0;
+    std::size_t D = 0;
     std::size_t K_tile_count = 0;
 
-    void sync_from_row_major(const centroids_storage<D>& centroids) {
+    void sync_from_row_major(const centroids_storage& centroids) {
         K = centroids.K;
-        K_tile_count = (K + K_TILE - 1) / K_TILE;
+        D = centroids.D;
+        K_tile_count = K / K_TILE + (K % K_TILE != 0);
 
-        packed.resize(K_tile_count * D * K_TILE);
+        packed.resize(
+            checked_size_product(
+                {K_tile_count, D, K_TILE},
+                "Micro-GEMM centroid pack"
+            )
+        );
         centroid_norm_sq.resize(K);
 
         for (std::size_t tile = 0; tile < K_tile_count; ++tile) {
@@ -46,7 +58,7 @@ struct micro_gemm_assignment_layout {
     }
 
     void update_cluster_from_row_major(
-        const centroids_storage<D>& centroids,
+        const centroids_storage& centroids,
         std::size_t k
     ) {
         const std::size_t tile = k / K_TILE;
@@ -93,10 +105,10 @@ inline void micro_gemm_update_best_centroid(
     );
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t K_TILE, std::size_t N_VECTORS>
+template<std::size_t K_COUNT, std::size_t K_TILE, std::size_t N_VECTORS>
 inline void process_micro_gemm_centroid_tile_full_vectors(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     std::array<wide_f, N_VECTORS>& best_dist,
@@ -116,7 +128,7 @@ inline void process_micro_gemm_centroid_tile_full_vectors(
     //   N_VECTORS SIMD sample vectors
     //   K_COUNT   centroid columns
     // No B x K score block is materialized.
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const float* sample_dimension = samples.dimension(d);
         const float* centroid_tile_dimension = layout.tile_dimension_for_k0(k0, d);
 
@@ -155,10 +167,10 @@ inline void process_micro_gemm_centroid_tile_full_vectors(
     }
 }
 
-template<std::size_t TAIL, std::size_t D, std::size_t K_TILE, std::size_t N_VECTORS>
+template<std::size_t TAIL, std::size_t K_TILE, std::size_t N_VECTORS>
 inline void process_micro_gemm_centroid_tail_exact_full_vectors(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     std::size_t remaining,
@@ -187,10 +199,10 @@ inline void process_micro_gemm_centroid_tail_exact_full_vectors(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<std::size_t K_COUNT, std::size_t K_TILE, typename Ignore>
 inline void process_micro_gemm_centroid_tile_one_vector(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     Ignore ignore,
@@ -203,7 +215,7 @@ inline void process_micro_gemm_centroid_tile_one_vector(
         scores[t] = wide_f(layout.centroid_norm_sq[k0 + t]);
     }
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const auto x = eve::load[ignore](
             eve::as_aligned(samples.dimension(d) + n)
         );
@@ -231,10 +243,10 @@ inline void process_micro_gemm_centroid_tile_one_vector(
     }
 }
 
-template<std::size_t TAIL, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<std::size_t TAIL, std::size_t K_TILE, typename Ignore>
 inline void process_micro_gemm_centroid_tail_exact_one_vector(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     std::size_t remaining,
@@ -266,10 +278,10 @@ inline void process_micro_gemm_centroid_tail_exact_one_vector(
     }
 }
 
-template<std::size_t N_VECTORS, bool TrackChanges, std::size_t D, std::size_t K_TILE>
+template<std::size_t N_VECTORS, bool TrackChanges, std::size_t K_TILE>
 inline bool assign_full_micro_gemm_sample_group(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     int* assignments
 ) {
@@ -338,10 +350,10 @@ inline bool assign_full_micro_gemm_sample_group(
     return changed;
 }
 
-template<bool TrackChanges, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<bool TrackChanges, std::size_t K_TILE, typename Ignore>
 inline bool assign_one_micro_gemm_sample_vector(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::size_t n,
     Ignore ignore,
     int* assignments
@@ -404,12 +416,11 @@ inline bool assign_one_micro_gemm_sample_vector(
 template<
     std::size_t N_VECTORS,
     bool TrackChanges,
-    std::size_t D,
     std::size_t K_TILE
 >
 bool assign_samples_to_centroids_micro_gemm_impl(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     constexpr std::size_t card = simd_cardinal();
@@ -503,10 +514,10 @@ bool assign_samples_to_centroids_micro_gemm_impl(
     return any_changed;
 }
 
-template<std::size_t D, std::size_t N_VECTORS, std::size_t K_TILE>
+template<std::size_t N_VECTORS, std::size_t K_TILE>
 void assign_samples_to_centroids_micro_gemm(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     (void)assign_samples_to_centroids_micro_gemm_impl<N_VECTORS, false>(
@@ -516,10 +527,10 @@ void assign_samples_to_centroids_micro_gemm(
     );
 }
 
-template<std::size_t D, std::size_t N_VECTORS, std::size_t K_TILE>
+template<std::size_t N_VECTORS, std::size_t K_TILE>
 bool assign_samples_to_centroids_micro_gemm_and_check_changed(
-    samples_soa_view<D> samples,
-    const micro_gemm_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const micro_gemm_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     return assign_samples_to_centroids_micro_gemm_impl<N_VECTORS, true>(
@@ -529,16 +540,16 @@ bool assign_samples_to_centroids_micro_gemm_and_check_changed(
     );
 }
 
-template<std::size_t D, std::size_t N_VECTORS, std::size_t K_TILE>
+template<std::size_t N_VECTORS, std::size_t K_TILE>
 struct micro_gemm_assignment_backend {
-    micro_gemm_assignment_layout<D, K_TILE> layout;
+    micro_gemm_assignment_layout<K_TILE> layout;
 
-    void on_centroids_changed(const centroids_storage<D>& centroids) {
+    void on_centroids_changed(const centroids_storage& centroids) {
         layout.sync_from_row_major(centroids);
     }
 
     void on_centroids_changed_for_clusters(
-        const centroids_storage<D>& centroids,
+        const centroids_storage& centroids,
         std::span<const int> dirty_clusters
     ) {
         if (dirty_clusters.size() * 2 > centroids.K) {
@@ -555,10 +566,10 @@ struct micro_gemm_assignment_backend {
     }
 
     void assign(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::span<int> assignments
     ) const {
-        assign_samples_to_centroids_micro_gemm<D, N_VECTORS, K_TILE>(
+        assign_samples_to_centroids_micro_gemm<N_VECTORS, K_TILE>(
             samples,
             layout,
             assignments
@@ -566,10 +577,10 @@ struct micro_gemm_assignment_backend {
     }
 
     bool assign_and_check_changed(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::span<int> assignments
     ) const {
-        return assign_samples_to_centroids_micro_gemm_and_check_changed<D, N_VECTORS, K_TILE>(
+        return assign_samples_to_centroids_micro_gemm_and_check_changed<N_VECTORS, K_TILE>(
             samples,
             layout,
             assignments

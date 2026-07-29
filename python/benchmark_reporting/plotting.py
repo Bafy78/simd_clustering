@@ -384,12 +384,29 @@ def _phase_stage_title(phase, stage) -> str:
     return f"{phase} — {stage}"
 
 
+def _compiled_dimension_axis(df) -> tuple[list[str], dict[str, int]]:
+    numeric_dimensions = sorted(
+        {int(value) for value in df[COL_DIMENSIONS].dropna()}
+    )
+    labels = [str(value) for value in numeric_dimensions]
+    if (df[COL_COMPILED_DIMENSION].astype(str) == "runtime").any():
+        labels.append("runtime")
+    return labels, {label: index for index, label in enumerate(labels)}
+
+
 def plot_executable_sizes(df):
-    """Plot generated nanobench executable size by compiled dimension."""
+    """Plot generated nanobench executable size by compile identity."""
     if df.empty:
         return None
 
-    plot_df = df.sort_values([COL_PHASE, COL_STAGE, COL_VARIANT, COL_DIMENSIONS]).copy()
+    plot_df = df.copy()
+    dimension_labels, dimension_positions = _compiled_dimension_axis(plot_df)
+    plot_df["_compiled_dimension_position"] = plot_df[
+        COL_COMPILED_DIMENSION
+    ].map(dimension_positions)
+    plot_df = plot_df.sort_values(
+        [COL_PHASE, COL_STAGE, COL_VARIANT, "_compiled_dimension_position"]
+    )
 
     phases = list(plot_df[COL_PHASE].dropna().astype(str).unique())
     variants = list(plot_df[COL_VARIANT].dropna().astype(str).unique())
@@ -422,10 +439,10 @@ def plot_executable_sizes(df):
         phase = str(phase)
         stage = str(stage)
         variant = str(variant)
-        line_df = line_df.sort_values(COL_DIMENSIONS)
+        line_df = line_df.sort_values("_compiled_dimension_position")
 
         ax.plot(
-            line_df[COL_DIMENSIONS],
+            line_df["_compiled_dimension_position"],
             line_df[COL_EXECUTABLE_SIZE_MIB],
             color=phase_colors[phase],
             linestyle=variant_line_styles[(stage, variant)],
@@ -434,10 +451,10 @@ def plot_executable_sizes(df):
             label=f"{_phase_stage_title(phase, stage)} / {variant}",
         )
 
-    _set_log_dimension_axis(ax, plot_df[COL_DIMENSIONS].unique())
+    ax.set_xticks(range(len(dimension_labels)), dimension_labels)
 
-    ax.set_title("Nanobench executable size by compiled dimension")
-    ax.set_xlabel(COL_DIMENSIONS)
+    ax.set_title("Nanobench executable size by compile identity")
+    ax.set_xlabel(f"{COL_COMPILED_DIMENSION} (runtime = shared binary)")
     ax.set_ylabel("Executable size (MiB)")
     ax.grid(True, which="major", alpha=0.4)
     ax.grid(True, which="minor", alpha=0.2)
@@ -484,7 +501,7 @@ def plot_executable_sizes(df):
 
 
 def plot_spill_detection_by_phase(df):
-    """Plot potential spill/reload candidates by phase and compiled dimension."""
+    """Plot potential spill/reload candidates by phase and compile identity."""
     if df.empty:
         return []
 
@@ -502,6 +519,10 @@ def plot_spill_detection_by_phase(df):
         if phase_df.empty:
             continue
 
+        dimension_labels, dimension_positions = _compiled_dimension_axis(phase_df)
+        phase_df["_compiled_dimension_position"] = phase_df[
+            COL_COMPILED_DIMENSION
+        ].map(dimension_positions)
         fig, ax = plt.subplots(figsize=(8, 4.5))
 
         variant_order = list(dict.fromkeys(phase_df[COL_VARIANT].astype(str)))
@@ -515,10 +536,10 @@ def plot_spill_detection_by_phase(df):
         ):
             variant = str(variant)
             params = str(params)
-            line_df = line_df.sort_values(COL_DIMENSIONS)
+            line_df = line_df.sort_values("_compiled_dimension_position")
 
             ax.plot(
-                line_df[COL_DIMENSIONS],
+                line_df["_compiled_dimension_position"],
                 line_df["Candidate Reload Pairs"],
                 marker="o",
                 markersize=4,
@@ -527,10 +548,10 @@ def plot_spill_detection_by_phase(df):
                 label=_line_label(variant, params),
             )
 
-        _set_log_dimension_axis(ax, phase_df[COL_DIMENSIONS].unique())
+        ax.set_xticks(range(len(dimension_labels)), dimension_labels)
 
         ax.set_title(f"Spill detection — {_phase_stage_title(phase, stage)}")
-        ax.set_xlabel(COL_DIMENSIONS)
+        ax.set_xlabel(f"{COL_COMPILED_DIMENSION} (runtime = shared binary)")
         ax.set_ylabel("Potential spills")
         ax.grid(True, which="major", alpha=0.4)
         ax.grid(True, which="minor", alpha=0.2)

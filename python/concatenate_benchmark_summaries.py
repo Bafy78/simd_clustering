@@ -435,9 +435,43 @@ def merge_exclusions(
     return active
 
 
-def compile_artifact_key(record: JsonDict) -> tuple[int, str, str, str, str]:
+def _compile_identity_fields(
+    record: JsonDict,
+    context: str,
+) -> tuple[str, int | None]:
+    compiled_D = record.get("compiled_D", record.get("D"))
+    dimension_binding = str(
+        record.get(
+            "dimension_binding",
+            "runtime" if compiled_D is None else "compile_time",
+        )
+    )
+    if dimension_binding == "runtime":
+        return dimension_binding, None
+    if compiled_D is None:
+        raise ValueError(f"Compile-time {context} requires compiled_D")
+    return dimension_binding, int(compiled_D)
+
+
+def _normalize_compile_identity_record(record: JsonDict, context: str) -> JsonDict:
+    dimension_binding, compiled_D = _compile_identity_fields(record, context)
+    normalized = copy.deepcopy(record)
+    normalized["dimension_binding"] = dimension_binding
+    normalized["compiled_D"] = compiled_D
+    normalized.pop("D", None)
+    return normalized
+
+
+def compile_artifact_key(
+    record: JsonDict,
+) -> tuple[str, int, str, str, str, str]:
+    dimension_binding, compiled_D = _compile_identity_fields(
+        record,
+        "compile artifact",
+    )
     return (
-        _required_int(record, "D", "compile artifact"),
+        dimension_binding,
+        -1 if compiled_D is None else compiled_D,
         str(record.get("phase_key", "")),
         str(record["stage_key"]),
         str(record.get("variant_key", "")),
@@ -466,13 +500,17 @@ def merge_compile_artifacts(
             if key != "records"
         }
     )
-    merged.setdefault("schema_version", 1)
+    merged["schema_version"] = 2
 
-    records_by_key: dict[tuple[int, str, str, str, str], JsonDict] = {}
+    records_by_key: dict[tuple[str, int, str, str, str, str], JsonDict] = {}
     for record in low_artifacts.get("records", []) or []:
-        records_by_key[compile_artifact_key(record)] = copy.deepcopy(record)
+        records_by_key[compile_artifact_key(record)] = (
+            _normalize_compile_identity_record(record, "compile artifact")
+        )
     for record in high_artifacts.get("records", []) or []:
-        records_by_key[compile_artifact_key(record)] = copy.deepcopy(record)
+        records_by_key[compile_artifact_key(record)] = (
+            _normalize_compile_identity_record(record, "compile artifact")
+        )
 
     records = [records_by_key[key] for key in sorted(records_by_key)]
     merged["records"] = records
@@ -604,11 +642,16 @@ def merge_cachegrind_summaries(
 
 def spill_detection_target_key(
     entry: JsonDict,
-) -> tuple[str, int, str]:
+) -> tuple[str, str, int, str]:
     covariance_type = entry.get("gmm_covariance_type")
+    dimension_binding, compiled_D = _compile_identity_fields(
+        entry,
+        "spill-detection target",
+    )
     return (
         str(entry["cpp_case"]),
-        _required_int(entry, "D", "spill-detection target"),
+        dimension_binding,
+        -1 if compiled_D is None else compiled_D,
         "" if covariance_type is None else str(covariance_type),
     )
 
@@ -616,7 +659,7 @@ def spill_detection_target_key(
 def _spill_detection_mapping(
     spill: JsonDict,
     field_name: str,
-) -> dict[tuple[str, int, str], JsonDict]:
+) -> dict[tuple[str, str, int, str], JsonDict]:
     entries = spill.get(field_name, []) or []
     if not isinstance(entries, list):
         raise ValueError(
@@ -624,14 +667,19 @@ def _spill_detection_mapping(
             f"got {type(entries)}"
         )
 
-    indexed: dict[tuple[str, int, str], JsonDict] = {}
+    indexed: dict[tuple[str, str, int, str], JsonDict] = {}
     for entry in entries:
         if not isinstance(entry, dict):
             raise ValueError(
                 f"Expected entries in spill_detection.{field_name} to be objects, "
                 f"got {type(entry)}"
             )
-        indexed[spill_detection_target_key(entry)] = copy.deepcopy(entry)
+        indexed[spill_detection_target_key(entry)] = (
+            _normalize_compile_identity_record(
+                entry,
+                f"spill_detection.{field_name}",
+            )
+        )
     return indexed
 
 
@@ -748,6 +796,7 @@ def merge_spill_detection_summaries(
             if key not in derived_fields
         }
     )
+    merged["schema_version"] = 2
 
     # Results imply scan targets, including for legacy summaries that did not
     # store scan_targets explicitly. High-priority duplicates replace their
@@ -759,7 +808,8 @@ def merge_spill_detection_summaries(
             key,
             {
                 "cpp_case": result["cpp_case"],
-                "D": int(result["D"]),
+                "dimension_binding": result["dimension_binding"],
+                "compiled_D": result["compiled_D"],
                 "gmm_covariance_type": result.get("gmm_covariance_type"),
             },
         )
@@ -771,7 +821,8 @@ def merge_spill_detection_summaries(
             key,
             {
                 "cpp_case": result["cpp_case"],
-                "D": int(result["D"]),
+                "dimension_binding": result["dimension_binding"],
+                "compiled_D": result["compiled_D"],
                 "gmm_covariance_type": result.get("gmm_covariance_type"),
             },
         )

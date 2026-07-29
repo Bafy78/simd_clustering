@@ -101,16 +101,15 @@ inline constexpr std::size_t micro_gemm_n_vectors_for_register_file() {
     }
 }
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 ::aligned_int_vector k_means_micro_gemm_auto_n_vectors(
-    ::samples_soa_view<D> samples,
-    ::centroids_storage<D>& centroids,
+    ::samples_soa_view samples,
+    ::centroids_storage& centroids,
     int& out_algorithm_iterations,
     int max_iterations = 300,
     float tol = 1e-4f
 ) {
     return ::k_means_micro_gemm<
-        D,
         micro_gemm_n_vectors_for_register_file(),
         K_TILE
     >(

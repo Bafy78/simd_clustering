@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+from typing import Any
 
 from benchmark_postprocess.compile_artifacts import build_compile_artifact_summary
 from benchmark_postprocess.cachegrind import build_cachegrind_summary
@@ -29,7 +30,7 @@ from spill_detector import (
 
 
 def build_spill_detection_summary(
-    records: list[dict[str, object]],
+    records: list[dict[str, Any]],
     *,
     compile_artifacts: dict[str, object],
     out_dir: Path,
@@ -43,7 +44,8 @@ def build_spill_detection_summary(
         "scan_targets": [
             {
                 "cpp_case": target.cpp_case,
-                "D": target.D,
+                "dimension_binding": target.dimension_binding,
+                "compiled_D": target.compiled_D,
                 "gmm_covariance_type": target.gmm_covariance_type,
             }
             for target in targets

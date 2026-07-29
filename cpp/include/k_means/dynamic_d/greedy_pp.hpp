@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <stdexcept>
 
 #include <eve/module/core.hpp>
 #include <eve/wide.hpp>
@@ -13,25 +14,64 @@
 inline constexpr std::size_t dynamic_kmeans_pp_default_n_vectors = 2;
 inline constexpr std::size_t dynamic_kmeans_pp_default_local_trial_tile = 5;
 
-template<std::size_t D>
 inline void write_dynamic_centroid_from_sample(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::size_t sample_n,
-    centroids_storage<D>& centroids,
+    centroids_storage& centroids,
     std::size_t centroid_k
 ) {
-    for (std::size_t d = 0; d < D; ++d) {
+    if (samples.D != centroids.D) {
+        throw std::runtime_error(
+            "K-Means++ sample and centroid dimensions do not match"
+        );
+    }
+    if (sample_n >= samples.N || centroid_k >= centroids.K) {
+        throw std::out_of_range(
+            "K-Means++ sample or centroid index is out of range"
+        );
+    }
+
+    for (std::size_t d = 0; d < samples.D; ++d) {
         centroids.row(centroid_k, d) = samples.dimension(d)[sample_n];
     }
 }
 
-template<std::size_t D, std::size_t LOCAL_TRIAL_TILE>
+template<std::size_t LOCAL_TRIAL_TILE>
 inline void pack_dynamic_kmeans_pp_candidate_tile(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const std::size_t> candidate_indices,
-    std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack
+    std::span<float> candidate_pack
 ) {
-    for (std::size_t d = 0; d < D; ++d) {
+    static_assert(LOCAL_TRIAL_TILE > 0);
+
+    if (
+        candidate_indices.empty()
+        || candidate_indices.size() > LOCAL_TRIAL_TILE
+    ) {
+        throw std::runtime_error(
+            "K-Means++ candidate count must be between one and the trial tile size"
+        );
+    }
+
+    if (
+        candidate_pack.size()
+        < checked_size_product(
+            {samples.D, LOCAL_TRIAL_TILE},
+            "K-Means++ candidate pack"
+        )
+    ) {
+        throw std::runtime_error("K-Means++ candidate pack is too small");
+    }
+
+    for (std::size_t candidate : candidate_indices) {
+        if (candidate >= samples.N) {
+            throw std::out_of_range(
+                "K-Means++ candidate sample index is out of range"
+            );
+        }
+    }
+
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const float* sample_dimension = samples.dimension(d);
 
         for (std::size_t t = 0; t < candidate_indices.size(); ++t) {
@@ -40,11 +80,11 @@ inline void pack_dynamic_kmeans_pp_candidate_tile(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
+template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
 inline void evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const float> min_sq_dist,
-    const std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack,
+    std::span<const float> candidate_pack,
     std::size_t n,
     std::array<wide_f, LOCAL_TRIAL_TILE>& cost_accumulators
 ) {
@@ -58,7 +98,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors(
         }
     }
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const float* sample_dimension = samples.dimension(d);
 
         std::array<wide_f, N_VECTORS> x;
@@ -102,11 +142,11 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t LOCAL_TRIAL_TILE>
+template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE>
 inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const float> min_sq_dist,
-    const std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack,
+    std::span<const float> candidate_pack,
     std::size_t n,
     std::array<wide_f, LOCAL_TRIAL_TILE>& cost_accumulators
 ) {
@@ -116,7 +156,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full(
         dist_sq[t] = wide_zero_f;
     }
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const auto x = eve::load(
             eve::as_aligned(samples.dimension(d) + n)
         );
@@ -138,11 +178,11 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t LOCAL_TRIAL_TILE, typename Ignore>
+template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE, typename Ignore>
 inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_masked(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const float> min_sq_dist,
-    const std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack,
+    std::span<const float> candidate_pack,
     std::size_t n,
     Ignore ignore,
     std::array<wide_f, LOCAL_TRIAL_TILE>& cost_accumulators
@@ -153,7 +193,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_masked(
         dist_sq[t] = wide_zero_f;
     }
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const auto x = eve::load[ignore](
             eve::as_aligned(samples.dimension(d) + n)
         );
@@ -183,11 +223,11 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_masked(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t D, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
+template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
 inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const float> min_sq_dist,
-    const std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack,
+    std::span<const float> candidate_pack,
     std::span<float> trial_costs
 ) {
     static_assert(K_COUNT > 0);
@@ -207,7 +247,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
     std::size_t n = 0;
 
     for (; n + sample_group_size <= N; n += sample_group_size) {
-        evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors<K_COUNT, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+        evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors<K_COUNT, LOCAL_TRIAL_TILE, N_VECTORS>(
             samples,
             min_sq_dist,
             candidate_pack,
@@ -217,7 +257,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
     }
 
     for (; n + card <= N; n += card) {
-        evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full<K_COUNT, D, LOCAL_TRIAL_TILE>(
+        evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full<K_COUNT, LOCAL_TRIAL_TILE>(
             samples,
             min_sq_dist,
             candidate_pack,
@@ -230,7 +270,7 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
         const std::size_t valid = N - n;
         const std::size_t ignored_lanes = card - valid;
 
-        evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_masked<K_COUNT, D, LOCAL_TRIAL_TILE>(
+        evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_masked<K_COUNT, LOCAL_TRIAL_TILE>(
             samples,
             min_sq_dist,
             candidate_pack,
@@ -245,23 +285,23 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
     }
 }
 
-template<std::size_t TAIL, std::size_t D, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
+template<std::size_t TAIL, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
 inline void evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<const float> min_sq_dist,
-    const std::array<float, D * LOCAL_TRIAL_TILE>& candidate_pack,
+    std::span<const float> candidate_pack,
     std::span<float> trial_costs,
     std::size_t remaining
 ) {
     if (remaining == TAIL) {
-        evaluate_dynamic_kmeans_pp_candidate_tile_costs<TAIL, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+        evaluate_dynamic_kmeans_pp_candidate_tile_costs<TAIL, LOCAL_TRIAL_TILE, N_VECTORS>(
             samples,
             min_sq_dist,
             candidate_pack,
             trial_costs
         );
     } else if constexpr (TAIL > 1) {
-        evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact<TAIL - 1, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+        evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact<TAIL - 1, LOCAL_TRIAL_TILE, N_VECTORS>(
             samples,
             min_sq_dist,
             candidate_pack,
@@ -271,15 +311,14 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact(
     }
 }
 
-template<std::size_t D>
 inline wide_f compute_dynamic_kmeans_pp_simd_dist_sq_full(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::size_t n,
     const float* centroid
 ) {
     auto dist_sq = wide_zero_f;
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const auto x = eve::load(
             eve::as_aligned(samples.dimension(d) + n)
         );
@@ -292,16 +331,16 @@ inline wide_f compute_dynamic_kmeans_pp_simd_dist_sq_full(
     return dist_sq;
 }
 
-template<std::size_t D, typename Ignore>
+template<typename Ignore>
 inline wide_f compute_dynamic_kmeans_pp_simd_dist_sq_masked(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::size_t n,
     const float* centroid,
     Ignore ignore
 ) {
     auto dist_sq = wide_zero_f;
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         const auto x = eve::load[ignore](
             eve::as_aligned(samples.dimension(d) + n)
         );
@@ -314,9 +353,8 @@ inline wide_f compute_dynamic_kmeans_pp_simd_dist_sq_masked(
     return dist_sq;
 }
 
-template<std::size_t D>
 inline void update_dynamic_kmeans_pp_min_distances(
-    samples_soa_view<D> samples,
+    samples_soa_view samples,
     std::span<float> min_sq_dist,
     const float* new_centroid
 ) {
@@ -362,23 +400,38 @@ inline void update_dynamic_kmeans_pp_min_distances(
 }
 
 template<
-    std::size_t D,
     std::size_t N_VECTORS = dynamic_kmeans_pp_default_n_vectors,
     std::size_t LOCAL_TRIAL_TILE = dynamic_kmeans_pp_default_local_trial_tile
 >
 struct dynamic_kmeans_pp_backend {
-    using centroids_type = centroids_storage<D>;
+    using centroids_type = centroids_storage;
 
     static constexpr std::size_t local_trial_tile_size = LOCAL_TRIAL_TILE;
 
-    samples_soa_view<D> samples;
+    samples_soa_view samples;
+    aligned_float_vector candidate_pack;
+
+    explicit dynamic_kmeans_pp_backend(samples_soa_view samples_)
+        : samples(samples_),
+          candidate_pack(
+              checked_size_product(
+                  {samples_.D, LOCAL_TRIAL_TILE},
+                  "K-Means++ candidate pack"
+              )
+          ) {
+        if (samples.D == 0) {
+            throw std::runtime_error(
+                "Dynamic K-Means++ dimension count must be positive"
+            );
+        }
+    }
 
     std::size_t N() const {
         return samples.N;
     }
 
     centroids_type make_centroids(std::size_t K) const {
-        centroids_type centroids;
+        centroids_type centroids(samples.D);
         centroids.resize(K);
         return centroids;
     }
@@ -388,7 +441,7 @@ struct dynamic_kmeans_pp_backend {
         std::size_t k,
         std::size_t n
     ) const {
-        write_dynamic_centroid_from_sample<D>(
+        write_dynamic_centroid_from_sample(
             samples,
             n,
             centroids,
@@ -401,10 +454,10 @@ struct dynamic_kmeans_pp_backend {
         const centroids_type& centroids,
         std::size_t centroid_k
     ) const {
-        update_dynamic_kmeans_pp_min_distances<D>(
+        update_dynamic_kmeans_pp_min_distances(
             samples,
             min_sq_dist,
-            centroids.row_major.data() + centroid_k * D
+            centroids.row_major.data() + centroid_k * samples.D
         );
     }
 
@@ -412,35 +465,32 @@ struct dynamic_kmeans_pp_backend {
         std::span<const float> min_sq_dist,
         std::span<const std::size_t> candidate_indices,
         std::span<float> trial_costs
-    ) const {
-        static_assert(D > 0);
+    ) {
         static_assert(N_VECTORS > 0);
         static_assert(LOCAL_TRIAL_TILE > 0);
 
-        std::array<float, D * LOCAL_TRIAL_TILE> candidate_pack;
-
-        pack_dynamic_kmeans_pp_candidate_tile<D, LOCAL_TRIAL_TILE>(
+        pack_dynamic_kmeans_pp_candidate_tile<LOCAL_TRIAL_TILE>(
             samples,
             candidate_indices,
             candidate_pack
         );
 
         if (candidate_indices.size() == LOCAL_TRIAL_TILE) {
-            evaluate_dynamic_kmeans_pp_candidate_tile_costs<LOCAL_TRIAL_TILE, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+            evaluate_dynamic_kmeans_pp_candidate_tile_costs<LOCAL_TRIAL_TILE, LOCAL_TRIAL_TILE, N_VECTORS>(
                 samples,
                 min_sq_dist,
                 candidate_pack,
                 trial_costs
             );
         } else if constexpr (LOCAL_TRIAL_TILE == 1) {
-            evaluate_dynamic_kmeans_pp_candidate_tile_costs<1, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+            evaluate_dynamic_kmeans_pp_candidate_tile_costs<1, LOCAL_TRIAL_TILE, N_VECTORS>(
                 samples,
                 min_sq_dist,
                 candidate_pack,
                 trial_costs
             );
         } else {
-            evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact<LOCAL_TRIAL_TILE - 1, D, LOCAL_TRIAL_TILE, N_VECTORS>(
+            evaluate_dynamic_kmeans_pp_candidate_tile_tail_exact<LOCAL_TRIAL_TILE - 1, LOCAL_TRIAL_TILE, N_VECTORS>(
                 samples,
                 min_sq_dist,
                 candidate_pack,
@@ -452,17 +502,16 @@ struct dynamic_kmeans_pp_backend {
 };
 
 template<
-    std::size_t D,
     std::size_t N_VECTORS = dynamic_kmeans_pp_default_n_vectors,
     std::size_t LOCAL_TRIAL_TILE = dynamic_kmeans_pp_default_local_trial_tile
 >
-centroids_storage<D> greedy_kmeans_pp_init_dynamic(
-    samples_soa_view<D> samples,
+centroids_storage greedy_kmeans_pp_init_dynamic(
+    samples_soa_view samples,
     int K,
     int num_local_trials = 0,
     unsigned int seed = std::random_device{}()
 ) {
-    dynamic_kmeans_pp_backend<D, N_VECTORS, LOCAL_TRIAL_TILE> backend{ samples };
+    dynamic_kmeans_pp_backend<N_VECTORS, LOCAL_TRIAL_TILE> backend{ samples };
 
     return kmeans_pp::greedy_kmeans_pp_core(
         backend,

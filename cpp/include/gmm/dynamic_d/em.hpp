@@ -17,8 +17,8 @@
 #include "../../simd.hpp"
 #include "../core.hpp"
 
-template<std::size_t D>
 struct dynamic_gmm_result {
+    std::size_t D = 0;
     std::vector<float> weights;
     aligned_float_vector means_row_major;
     std::vector<float> covariances;
@@ -29,7 +29,6 @@ struct dynamic_gmm_result {
 };
 
 template<
-    std::size_t D,
     std::size_t N_VECTORS,
     std::size_t K_TILE,
     class CovariancePolicy
@@ -38,7 +37,7 @@ struct dynamic_gmm_micro_gemm_em_state {
     static_assert(N_VECTORS > 0);
     static_assert(K_TILE > 0);
 
-    samples_soa_view<D> samples;
+    samples_soa_view samples;
     std::vector<float> weights;
     aligned_float_vector means_row_major;
     CovariancePolicy covariance;
@@ -51,7 +50,7 @@ struct dynamic_gmm_micro_gemm_em_state {
     std::vector<wide_f> sum_x_w;
 
     dynamic_gmm_micro_gemm_em_state(
-        samples_soa_view<D> samples_,
+        samples_soa_view samples_,
         std::vector<float> weights_,
         aligned_float_vector means_row_major_,
         CovariancePolicy covariance_
@@ -60,9 +59,19 @@ struct dynamic_gmm_micro_gemm_em_state {
           weights(std::move(weights_)),
           means_row_major(std::move(means_row_major_)),
           covariance(std::move(covariance_)),
-          score_scratch(weights.size() * N_VECTORS),
+          score_scratch(
+              checked_size_product(
+                  {weights.size(), N_VECTORS},
+                  "Dynamic GMM score scratch"
+              )
+          ),
           N_k_w(weights.size()),
-          sum_x_w(weights.size() * D) {
+          sum_x_w(
+              checked_size_product(
+                  {weights.size(), samples_.D},
+                  "Dynamic GMM mean accumulators"
+              )
+          ) {
         validate_inputs();
         covariance.refresh_score_data(weights, means_row_major);
     }
@@ -75,8 +84,8 @@ struct dynamic_gmm_micro_gemm_em_state {
         return k * N_VECTORS + sample_vector;
     }
 
-    static std::size_t mean_offset(std::size_t k, std::size_t d) {
-        return k * D + d;
+    std::size_t mean_offset(std::size_t k, std::size_t d) const {
+        return k * samples.D + d;
     }
 
     void validate_inputs() const {
@@ -86,11 +95,23 @@ struct dynamic_gmm_micro_gemm_em_state {
             throw std::runtime_error("Dynamic GMM requires at least one sample");
         }
 
+        if (samples.D == 0) {
+            throw std::runtime_error(
+                "Dynamic GMM requires at least one dimension"
+            );
+        }
+
         if (K_value == 0) {
             throw std::runtime_error("Dynamic GMM requires at least one cluster");
         }
 
-        if (means_row_major.size() != K_value * D) {
+        if (
+            means_row_major.size()
+            != checked_size_product(
+                {K_value, samples.D},
+                "Dynamic GMM means"
+            )
+        ) {
             throw std::runtime_error(
                 "Dynamic GMM mean count must be cluster count times dimension count"
             );
@@ -102,7 +123,7 @@ struct dynamic_gmm_micro_gemm_em_state {
             }
         }
 
-        covariance.validate_inputs(K_value);
+        covariance.validate_inputs(K_value, samples.D);
     }
 
     void reset_simd_accumulators() {
@@ -256,7 +277,7 @@ struct dynamic_gmm_micro_gemm_em_state {
                 );
             }
 
-            for (std::size_t d = 0; d < D; ++d) {
+            for (std::size_t d = 0; d < samples.D; ++d) {
                 std::array<wide_f, ACTIVE_N_VECTORS> x;
                 std::array<wide_f, ACTIVE_N_VECTORS> x2;
 
@@ -386,7 +407,7 @@ struct dynamic_gmm_micro_gemm_em_state {
     }
 
     void write_mean_from_accumulators(std::size_t k, float inv_N_k) {
-        for (std::size_t d = 0; d < D; ++d) {
+        for (std::size_t d = 0; d < samples.D; ++d) {
             means_row_major[mean_offset(k, d)] =
                 eve::reduce(sum_x_w[mean_offset(k, d)]) * inv_N_k;
         }
@@ -414,13 +435,12 @@ struct dynamic_gmm_micro_gemm_em_state {
 };
 
 template<
-    std::size_t D,
     std::size_t N_VECTORS,
     std::size_t K_TILE,
     class CovariancePolicy
 >
-dynamic_gmm_result<D> run_dynamic_gmm_micro_gemm_em(
-    samples_soa_view<D> samples,
+dynamic_gmm_result run_dynamic_gmm_micro_gemm_em(
+    samples_soa_view samples,
     std::vector<float> weights,
     aligned_float_vector means_row_major,
     CovariancePolicy covariance,
@@ -431,7 +451,7 @@ dynamic_gmm_result<D> run_dynamic_gmm_micro_gemm_em(
         throw std::runtime_error("Dynamic GMM max_iterations must be non-negative");
     }
 
-    dynamic_gmm_micro_gemm_em_state<D, N_VECTORS, K_TILE, CovariancePolicy> state{
+    dynamic_gmm_micro_gemm_em_state<N_VECTORS, K_TILE, CovariancePolicy> state{
         samples,
         std::move(weights),
         std::move(means_row_major),
@@ -440,7 +460,8 @@ dynamic_gmm_result<D> run_dynamic_gmm_micro_gemm_em(
 
     auto trace = gmm::em_core(state, max_iterations, tol);
 
-    dynamic_gmm_result<D> result;
+    dynamic_gmm_result result;
+    result.D = samples.D;
     result.lower_bounds = std::move(trace.lower_bounds);
     result.algorithm_iterations = trace.algorithm_iterations;
     result.lower_bound = trace.lower_bound;

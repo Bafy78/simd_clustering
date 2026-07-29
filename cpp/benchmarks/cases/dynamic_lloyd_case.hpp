@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,7 +12,6 @@
 #include "../../include/k_means/dynamic_d/input.hpp"
 #include "../../include/io/binary.hpp"
 #include "../../include/k_means/metrics.hpp"
-#include "../../include/layout/static_soa.hpp"
 
 #ifndef KMEANS_N_GROUP
 #define KMEANS_N_GROUP 2
@@ -22,32 +22,33 @@
 #endif
 
 struct dynamic_lloyd_case {
-    static constexpr int nanobench_argc = 9;
-    static constexpr int callgrind_argc = 6;
+    static constexpr int nanobench_argc = 10;
+    static constexpr int callgrind_argc = 7;
 
     static std::string nanobench_usage(const char* program) {
         return std::string("Usage: ") + program
-            + " <binary_file> <N> <K> <init_centroids_bin>"
+            + " <binary_file> <N> <D> <K> <init_centroids_bin>"
               " <metrics_json_out> <nanobench_json_out> <bench_epochs> <min_epoch_seconds>";
     }
 
     static std::string callgrind_usage(const char* program) {
         return std::string("Usage: ") + program
-            + " <dataset_bin> <N> <K> <init_centroids_bin> <metrics_json_out>";
+            + " <dataset_bin> <N> <D> <K> <init_centroids_bin> <metrics_json_out>";
     }
 
     static dynamic_lloyd_case make_for_nanobench(int, char* argv[]) {
         dynamic_lloyd_case out{
             argv[1],
             static_cast<std::size_t>(std::stoull(argv[2])),
-            std::stoi(argv[3]),
-            argv[4],
-            argv[5]
+            static_cast<std::size_t>(std::stoull(argv[3])),
+            std::stoi(argv[4]),
+            argv[5],
+            argv[6]
         };
 
-        out.nanobench_json_out_ = argv[6];
-        out.bench_epochs_ = static_cast<std::size_t>(std::stoull(argv[7]));
-        out.min_epoch_seconds_ = std::stod(argv[8]);
+        out.nanobench_json_out_ = argv[7];
+        out.bench_epochs_ = static_cast<std::size_t>(std::stoull(argv[8]));
+        out.min_epoch_seconds_ = std::stod(argv[9]);
 
         return out;
     }
@@ -56,15 +57,16 @@ struct dynamic_lloyd_case {
         return dynamic_lloyd_case{
             argv[1],
             static_cast<std::size_t>(std::stoull(argv[2])),
-            std::stoi(argv[3]),
-            argv[4],
-            argv[5]
+            static_cast<std::size_t>(std::stoull(argv[3])),
+            std::stoi(argv[4]),
+            argv[5],
+            argv[6]
         };
     }
 
     std::string title() const {
         return "EVE Streamed-D Tiled K-Means "
-            + std::to_string(D)
+            + std::to_string(D_)
             + "D K_TILE="
             + std::to_string(KMEANS_K_TILE)
             + " (Lloyd Algorithm)";
@@ -79,15 +81,15 @@ struct dynamic_lloyd_case {
     double min_epoch_seconds() const { return min_epoch_seconds_; }
 
     void run_once() {
-        centroids_storage<D> current_centroids = initial_centroids_;
+        centroids_storage current_centroids = initial_centroids_;
 
-        auto assignments = k_means_micro_gemm<D, KMEANS_N_GROUP, KMEANS_K_TILE>(
+        auto assignments = k_means_micro_gemm<KMEANS_N_GROUP, KMEANS_K_TILE>(
             samples_storage_.view(),
             current_centroids,
             algorithm_iterations_
         );
 
-        final_inertia_ = compute_dynamic_lloyd_total_inertia_simd<D>(
+        final_inertia_ = compute_dynamic_lloyd_total_inertia_simd(
             samples_storage_.view(),
             current_centroids,
             assignments
@@ -106,12 +108,10 @@ struct dynamic_lloyd_case {
     }
 
     void write_outputs() const {
-        auto final_static_centroids = make_static_centroids_from_dynamic(final_centroids_);
-
         write_lloyd_metrics(
             metrics_json_out_,
-            static_samples_for_metrics_,
-            final_static_centroids,
+            samples_storage_.view(),
+            final_centroids_,
             final_assignments_,
             K_,
             algorithm_iterations_
@@ -122,46 +122,56 @@ private:
     dynamic_lloyd_case(
         const std::string& dataset_bin,
         std::size_t N,
+        std::size_t D,
         int K,
         const std::string& init_centroids_bin,
         const std::string& metrics_json_out
     )
         : N_(N),
+          D_(D),
           K_(K),
           metrics_json_out_(metrics_json_out) {
-        auto raw_samples = read_aos_f32(dataset_bin, N_, D);
+        if (D_ == 0) {
+            throw std::runtime_error(
+                "Dynamic Lloyd dimension count must be positive"
+            );
+        }
+        if (K_ <= 0) {
+            throw std::runtime_error(
+                "Dynamic Lloyd cluster count must be positive"
+            );
+        }
+        auto raw_samples = read_aos_f32(dataset_bin, N_, D_);
         auto raw_initial_centroids = read_aos_f32(
             init_centroids_bin,
             static_cast<std::size_t>(K_),
-            D
+            D_
         );
 
-        samples_storage_ = make_dynamic_samples_from_aos<D>(raw_samples, N_);
-        initial_centroids_ = make_dynamic_centroids_from_aos<D>(
-            raw_initial_centroids,
-            static_cast<std::size_t>(K_)
-        );
-
-        // Metrics compatibility only. This is intentionally not used to prepare
-        // the dynamic algorithm.
-        static_samples_for_metrics_ = make_static_samples_from_aos<D>(
+        samples_storage_ = make_dynamic_samples_from_aos(
             raw_samples,
-            N_
+            N_,
+            D_
+        );
+        initial_centroids_ = make_dynamic_centroids_from_aos(
+            raw_initial_centroids,
+            static_cast<std::size_t>(K_),
+            D_
         );
     }
 
     std::size_t N_ = 0;
+    std::size_t D_ = 0;
     int K_ = 0;
     std::string metrics_json_out_;
     std::string nanobench_json_out_;
     std::size_t bench_epochs_ = 0;
     double min_epoch_seconds_ = 0.0;
 
-    samples_soa_storage<D> samples_storage_;
-    centroids_storage<D> initial_centroids_;
-    static_samples_soa_vector<D> static_samples_for_metrics_;
+    samples_soa_storage samples_storage_;
+    centroids_storage initial_centroids_;
 
-    centroids_storage<D> final_centroids_;
+    centroids_storage final_centroids_;
     aligned_int_vector final_assignments_;
     double final_inertia_ = 0.0;
     int algorithm_iterations_ = 0;

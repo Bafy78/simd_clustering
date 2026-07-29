@@ -14,6 +14,7 @@
 #include "../../include/k_means/static_d/backend.hpp"
 #include "../../include/k_means/static_d/input.hpp"
 #include "../../include/k_means/dynamic_d/input.hpp"
+#include "../../include/k_means/dynamic_static_bridge.hpp"
 
 #ifndef KMEANS_K_TILE
 #define KMEANS_K_TILE 5
@@ -171,14 +172,16 @@ private:
         const std::vector<float>& raw_samples,
         const std::vector<float>& raw_initial_centroids
     ) {
-        dynamic_samples_storage_ = make_dynamic_samples_from_aos<D>(
+        dynamic_samples_storage_ = make_dynamic_samples_from_aos(
             raw_samples,
-            N_
+            N_,
+            D
         );
 
-        dynamic_initial_centroids_ = make_dynamic_centroids_from_aos<D>(
+        dynamic_initial_centroids_ = make_dynamic_centroids_from_aos(
             raw_initial_centroids,
-            static_cast<std::size_t>(K_)
+            static_cast<std::size_t>(K_),
+            D
         );
     }
 
@@ -233,22 +236,24 @@ private:
     }
 
     void run_dynamic_micro_gemm() {
-        centroids_storage<D> current_centroids = dynamic_initial_centroids_;
+        centroids_storage current_centroids = dynamic_initial_centroids_;
 
         auto assignments =
-            kmeans::lloyd_dispatch::k_means_micro_gemm_auto_n_vectors<D, KMEANS_K_TILE>(
+            kmeans::lloyd_dispatch::k_means_micro_gemm_auto_n_vectors<KMEANS_K_TILE>(
                 dynamic_samples_storage_.view(),
                 current_centroids,
                 algorithm_iterations_
             );
 
-        final_inertia_ = compute_dynamic_lloyd_total_inertia_simd<D>(
+        final_inertia_ = compute_dynamic_lloyd_total_inertia_simd(
             dynamic_samples_storage_.view(),
             current_centroids,
             assignments
         );
 
-        final_centroids_ = make_static_centroids_from_dynamic(current_centroids);
+        final_centroids_ = make_static_centroids_from_dynamic<D>(
+            current_centroids
+        );
         final_assignments_ = std::move(assignments);
     }
 
@@ -265,8 +270,8 @@ private:
     static_samples_soa_vector<D> static_samples_for_metrics_;
     std::vector<SampleType> static_initial_centroids_;
 
-    samples_soa_storage<D> dynamic_samples_storage_;
-    centroids_storage<D> dynamic_initial_centroids_;
+    samples_soa_storage dynamic_samples_storage_;
+    centroids_storage dynamic_initial_centroids_;
 
     std::vector<SampleType> final_centroids_;
     aligned_int_vector final_assignments_;

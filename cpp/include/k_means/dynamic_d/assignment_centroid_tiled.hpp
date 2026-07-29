@@ -1,20 +1,31 @@
 #pragma once
 
+#include <cstddef>
+#include <span>
+#include <stdexcept>
+
 #include "layout.hpp"
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 struct centroid_tiled_assignment_layout {
     aligned_float_vector dimension_major;
     aligned_float_vector centroid_norm_sq;
 
     std::size_t K = 0;
+    std::size_t D = 0;
     std::size_t dimension_major_stride = 0;
 
-    void sync_from_row_major(const centroids_storage<D>& centroids) {
+    void sync_from_row_major(const centroids_storage& centroids) {
         K = centroids.K;
+        D = centroids.D;
         dimension_major_stride = round_up_to_multiple(K, K_TILE);
 
-        dimension_major.resize(D * dimension_major_stride);
+        dimension_major.resize(
+            checked_size_product(
+                {D, dimension_major_stride},
+                "Centroid-tiled coefficient pack"
+            )
+        );
         centroid_norm_sq.resize(K);
 
         for (std::size_t k = 0; k < K; ++k) {
@@ -35,7 +46,7 @@ struct centroid_tiled_assignment_layout {
     }
 
     void update_cluster_from_row_major(
-        const centroids_storage<D>& centroids,
+        const centroids_storage& centroids,
         std::size_t k
     ) {
         float norm = 0.0f;
@@ -53,11 +64,6 @@ struct centroid_tiled_assignment_layout {
         return dimension_major.data() + d * dimension_major_stride;
     }
 
-    template<std::size_t Dimension>
-    const float* dimension_centroids() const {
-        static_assert(Dimension < D);
-        return dimension_major.data() + Dimension * dimension_major_stride;
-    }
 };
 
 template<std::size_t K_TILE>
@@ -101,13 +107,12 @@ inline void update_best_centroid(
 template<
     std::size_t K_COUNT,
     std::size_t K_TILE_GROUPS,
-    std::size_t D,
     std::size_t K_TILE,
     typename Ignore
 >
 inline void process_centroid_tiles(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     Ignore ignore,
@@ -119,7 +124,7 @@ inline void process_centroid_tiles(
         return wide_f(layout.centroid_norm_sq[k0 + index]);
     });
 
-    for (std::size_t d = 0; d < D; ++d) {
+    for (std::size_t d = 0; d < samples.D; ++d) {
         // samples are dimension-major:
         //     samples[d][n : n + SIMD_WIDTH]
         //
@@ -151,10 +156,10 @@ inline void process_centroid_tiles(
     }, scores);
 }
 
-template<std::size_t K_TILE_GROUPS, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<std::size_t K_TILE_GROUPS, std::size_t K_TILE, typename Ignore>
 inline void process_full_centroid_tile_groups(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t& k0,
     std::size_t K,
@@ -191,10 +196,10 @@ inline void process_full_centroid_tile_groups(
 }
 
 // Compile-time exact tail dispatch.
-template<std::size_t TAIL, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<std::size_t TAIL, std::size_t K_TILE, typename Ignore>
 inline void process_centroid_tail_exact(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::size_t n,
     std::size_t k0,
     std::size_t remaining,
@@ -226,10 +231,10 @@ inline void process_centroid_tail_exact(
     }
 }
 
-template<bool TrackChanges, std::size_t D, std::size_t K_TILE, typename Ignore>
+template<bool TrackChanges, std::size_t K_TILE, typename Ignore>
 inline bool assign_one_sample_block_tiled(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::size_t n,
     Ignore ignore,
     int* assignment_ptr
@@ -289,10 +294,10 @@ inline bool assign_one_sample_block_tiled(
     return changed;
 }
 
-template<bool TrackChanges, std::size_t D, std::size_t K_TILE>
+template<bool TrackChanges, std::size_t K_TILE>
 bool assign_samples_to_centroids_tiled_impl(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     constexpr std::size_t card = simd_cardinal();
@@ -348,14 +353,14 @@ bool assign_samples_to_centroids_tiled_impl(
     return any_changed;
 }
 
-// Static-D high-D assignment kernel.
+// Runtime-D high-D assignment kernel.
 // The main grouped loop keeps centroid_tiles_at_once<K_TILE>() * K_TILE dot accumulators live; D is streamed.
 // The main loop is unmasked; only the final tail block uses ignore_last.
 // assignments.data() must be SIMD-aligned
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 void assign_samples_to_centroids_tiled(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     (void)assign_samples_to_centroids_tiled_impl<false>(
@@ -365,10 +370,10 @@ void assign_samples_to_centroids_tiled(
     );
 }
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 bool assign_samples_to_centroids_tiled_and_check_changed(
-    samples_soa_view<D> samples,
-    const centroid_tiled_assignment_layout<D, K_TILE>& layout,
+    samples_soa_view samples,
+    const centroid_tiled_assignment_layout<K_TILE>& layout,
     std::span<int> assignments
 ) {
     return assign_samples_to_centroids_tiled_impl<true>(
@@ -378,16 +383,16 @@ bool assign_samples_to_centroids_tiled_and_check_changed(
     );
 }
 
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 struct centroid_tiled_assignment_backend {
-    centroid_tiled_assignment_layout<D, K_TILE> layout;
+    centroid_tiled_assignment_layout<K_TILE> layout;
 
-    void on_centroids_changed(const centroids_storage<D>& centroids) {
+    void on_centroids_changed(const centroids_storage& centroids) {
         layout.sync_from_row_major(centroids);
     }
 
     void on_centroids_changed_for_clusters(
-        const centroids_storage<D>& centroids,
+        const centroids_storage& centroids,
         std::span<const int> dirty_clusters
     ) {
         if (dirty_clusters.size() * 2 > centroids.K) {
@@ -404,10 +409,10 @@ struct centroid_tiled_assignment_backend {
     }
 
     void assign(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::span<int> assignments
     ) const {
-        assign_samples_to_centroids_tiled<D, K_TILE>(
+        assign_samples_to_centroids_tiled<K_TILE>(
             samples,
             layout,
             assignments
@@ -415,10 +420,10 @@ struct centroid_tiled_assignment_backend {
     }
 
     bool assign_and_check_changed(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::span<int> assignments
     ) const {
-        return assign_samples_to_centroids_tiled_and_check_changed<D, K_TILE>(
+        return assign_samples_to_centroids_tiled_and_check_changed<K_TILE>(
             samples,
             layout,
             assignments

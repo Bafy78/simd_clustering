@@ -16,14 +16,7 @@
 
 #include "../io/json.hpp"
 #include "../simd.hpp"
-
-// Forward declarations for the dynamic-D inertia overload. The concrete
-// definitions are provided by k_means/dynamic_d/layout.hpp before use.
-template<std::size_t D>
-struct samples_soa_view;
-
-template<std::size_t D>
-struct centroids_storage;
+#include "dynamic_d/layout.hpp"
 
 // Scalar distance is kept for detailed metrics output. Benchmark timing uses the
 // SIMD total-inertia helpers below, so that C++ pays the same final inertia pass
@@ -144,15 +137,21 @@ double compute_static_lloyd_total_inertia_simd(
     return total_inertia;
 }
 
-template <std::size_t D, class Assignments>
+template <class Assignments>
 double compute_dynamic_lloyd_total_inertia_simd(
-    samples_soa_view<D> samples,
-    const centroids_storage<D>& centroids,
+    samples_soa_view samples,
+    const centroids_storage& centroids,
     const Assignments& assignments
 ) {
     constexpr std::size_t card = static_cast<std::size_t>(wide_f::size());
 
     check_lloyd_inertia_inputs(samples.N, centroids.K, assignments);
+
+    if (samples.D == 0 || samples.D != centroids.D) {
+        throw std::runtime_error(
+            "Dynamic Lloyd sample and centroid dimensions do not match"
+        );
+    }
 
     alignas(64) std::array<int, card> label_lanes{};
     alignas(64) std::array<float, card> centroid_lanes{};
@@ -174,7 +173,7 @@ double compute_dynamic_lloyd_total_inertia_simd(
 
         wide_f dist = wide_zero_f;
 
-        for (std::size_t d = 0; d < D; ++d) {
+        for (std::size_t d = 0; d < samples.D; ++d) {
             for (std::size_t lane = 0; lane < card; ++lane) {
                 const auto k = static_cast<std::size_t>(label_lanes[lane]);
                 centroid_lanes[lane] = centroids.row(k, d);
@@ -219,6 +218,113 @@ double compute_dynamic_lloyd_total_inertia_simd(
     }
 
     return total_inertia;
+}
+
+template <class Assignments>
+void write_lloyd_metrics(
+    const std::string& filename,
+    samples_soa_view samples,
+    const centroids_storage& centroids,
+    const Assignments& assignments,
+    int K,
+    int algorithm_iterations
+) {
+    if (K <= 0) {
+        throw std::runtime_error("Invalid number of clusters");
+    }
+
+    if (static_cast<std::size_t>(K) != centroids.K) {
+        throw std::runtime_error("Centroid count does not match K");
+    }
+
+    if (samples.D == 0 || samples.D != centroids.D) {
+        throw std::runtime_error(
+            "Dynamic Lloyd sample and centroid dimensions do not match"
+        );
+    }
+
+    if (assignments.size() != samples.N) {
+        throw std::runtime_error("Assignment count does not match sample count");
+    }
+
+    std::vector<std::size_t> cluster_counts(static_cast<std::size_t>(K), 0);
+    std::vector<double> cluster_inertia(static_cast<std::size_t>(K), 0.0);
+
+    double total_inertia = 0.0;
+
+    for (std::size_t n = 0; n < samples.N; ++n) {
+        const int label = assignments[n];
+        check_lloyd_assignment_label(label, centroids.K);
+        const std::size_t k = static_cast<std::size_t>(label);
+
+        double dist_sq = 0.0;
+        for (std::size_t d = 0; d < samples.D; ++d) {
+            const double diff =
+                static_cast<double>(samples.dimension(d)[n])
+                - static_cast<double>(centroids.row(k, d));
+            dist_sq += diff * diff;
+        }
+
+        cluster_counts[k] += 1;
+        cluster_inertia[k] += dist_sq;
+        total_inertia += dist_sq;
+    }
+
+    std::ofstream out(filename);
+
+    if (!out) {
+        throw std::runtime_error(
+            "Could not open Lloyd metrics output file: " + filename
+        );
+    }
+
+    out << std::setprecision(std::numeric_limits<double>::max_digits10);
+
+    out << "{\n";
+    out << "  \"schema_version\": 1,\n";
+    out << "  \"phase\": \"lloyd\",\n";
+    out << "  \"language\": \"cpp\",\n";
+    out << "  \"algorithm_iterations\": " << algorithm_iterations << ",\n";
+    out << "  \"inertia\": " << total_inertia << ",\n";
+
+    out << "  \"cluster_counts\": [";
+    for (std::size_t k = 0; k < centroids.K; ++k) {
+        if (k != 0) {
+            out << ", ";
+        }
+        out << cluster_counts[k];
+    }
+    out << "],\n";
+
+    out << "  \"cluster_inertia\": [";
+    for (std::size_t k = 0; k < centroids.K; ++k) {
+        if (k != 0) {
+            out << ", ";
+        }
+        out << cluster_inertia[k];
+    }
+    out << "],\n";
+
+    out << "  \"centroids\": [\n";
+    for (std::size_t k = 0; k < centroids.K; ++k) {
+        out << "    ";
+        write_float_span_json(
+            out,
+            std::span<const float>(
+                centroids.row_major.data() + k * centroids.D,
+                centroids.D
+            )
+        );
+
+        if (k + 1 != centroids.K) {
+            out << ",";
+        }
+
+        out << "\n";
+    }
+    out << "  ]\n";
+
+    out << "}\n";
 }
 
 template <eve::product_type SampleT, class Assignments>
@@ -314,4 +420,3 @@ void write_lloyd_metrics(
 
     out << "}\n";
 }
-

@@ -29,7 +29,7 @@
 //
 // Both coefficient arrays are tile-major:
 //     packed_*[tile][d][k_in_tile]
-template<std::size_t D, std::size_t K_TILE>
+template<std::size_t K_TILE>
 struct dynamic_diagonal_gmm_micro_gemm_covariance {
     static constexpr bool requires_sample_norm_sq = false;
 
@@ -40,6 +40,7 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
     std::vector<wide_f> sum_x2_w;
 
     std::size_t K = 0;
+    std::size_t D = 0;
     std::size_t K_tile_count = 0;
     float reg_covar = 1e-6f;
 
@@ -51,28 +52,53 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
     dynamic_diagonal_gmm_micro_gemm_covariance(
         std::vector<float> precisions_,
         std::size_t K_,
+        std::size_t D_,
         float reg_covar_ = 1e-6f
     )
         : precisions(precisions_.begin(), precisions_.end()),
           score_constants(K_),
-          sum_x2_w(K_ * D),
+          sum_x2_w(
+              checked_size_product(
+                  {K_, D_},
+                  "Diagonal GMM accumulators"
+              )
+          ),
           K(K_),
-          K_tile_count((K_ + K_TILE - 1) / K_TILE),
+          D(D_),
+          K_tile_count(K_ / K_TILE + (K_ % K_TILE != 0)),
           reg_covar(reg_covar_) {
-        packed_linear.resize(K_tile_count * D * K_TILE);
-        packed_quadratic.resize(K_tile_count * D * K_TILE);
+        const std::size_t packed_size = checked_size_product(
+            {K_tile_count, D, K_TILE},
+            "Diagonal GMM coefficient pack"
+        );
+        packed_linear.resize(packed_size);
+        packed_quadratic.resize(packed_size);
     }
 
-    static std::size_t offset(std::size_t k, std::size_t d) {
+    std::size_t offset(std::size_t k, std::size_t d) const {
         return k * D + d;
     }
 
-    void validate_inputs(std::size_t expected_K) const {
+    void validate_inputs(
+        std::size_t expected_K,
+        std::size_t expected_D
+    ) const {
         if (K != expected_K) {
             throw std::runtime_error("Diagonal dynamic GMM covariance cluster count mismatch");
         }
 
-        if (precisions.size() != expected_K * D) {
+        if (D != expected_D) {
+            throw std::runtime_error(
+                "Diagonal dynamic GMM covariance dimension mismatch"
+            );
+        }
+
+        const std::size_t expected_values = checked_size_product(
+            {expected_K, D},
+            "Diagonal dynamic GMM values"
+        );
+
+        if (precisions.size() != expected_values) {
             throw std::runtime_error(
                 "Diagonal dynamic GMM precision count must be cluster count times dimension count"
             );
@@ -82,7 +108,7 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
             throw std::runtime_error("Diagonal dynamic GMM score constant count must match cluster count");
         }
 
-        if (sum_x2_w.size() != expected_K * D) {
+        if (sum_x2_w.size() != expected_values) {
             throw std::runtime_error(
                 "Diagonal dynamic GMM accumulator count must be cluster count times dimension count"
             );
@@ -135,7 +161,10 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
             throw std::runtime_error("Diagonal dynamic GMM weight count must match cluster count");
         }
 
-        if (means_row_major.size() != K * D) {
+        if (
+            means_row_major.size()
+            != checked_size_product({K, D}, "Diagonal dynamic GMM means")
+        ) {
             throw std::runtime_error("Diagonal dynamic GMM mean count must be cluster count times dimension count");
         }
 
@@ -183,7 +212,7 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
 
     template<std::size_t ACTIVE_N_VECTORS, class Ignore>
     score_cache<ACTIVE_N_VECTORS> make_score_cache(
-        samples_soa_view<D>,
+        samples_soa_view,
         std::size_t,
         Ignore
     ) const {
@@ -192,7 +221,7 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
 
     template<std::size_t ACTIVE_N_VECTORS, class Ignore>
     void score_tile(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::size_t n,
         std::size_t k0,
         std::size_t k_count,
@@ -244,7 +273,7 @@ struct dynamic_diagonal_gmm_micro_gemm_covariance {
 
     template<std::size_t ACTIVE_N_VECTORS, class Ignore>
     void load_dimension_values(
-        samples_soa_view<D> samples,
+        samples_soa_view samples,
         std::size_t n,
         std::size_t d,
         const score_cache<ACTIVE_N_VECTORS>&,
