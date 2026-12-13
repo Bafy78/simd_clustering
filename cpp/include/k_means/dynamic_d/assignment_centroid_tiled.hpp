@@ -242,7 +242,7 @@ inline bool assign_one_sample_block_tiled(
     const std::size_t K = layout.K;
 
     auto assignment_aligned_ptr = eve::as_aligned(
-        assignment_ptr, typename wide_i::cardinal_type{}
+        assignment_ptr, eve::lanes<wide_i::size()>
     );
 
     auto best_dist = eve::valmax(eve::as<wide_f>());

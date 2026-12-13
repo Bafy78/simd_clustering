@@ -21,7 +21,7 @@ inline void dynamic_hdbscan_mirror_transpose(
 ) {
     static_assert(Cardinal == Wide::size());
 
-    const auto arguments = kumi::push_front(rows, eve::fixed<1>{});
+    const auto arguments = kumi::push_front(rows, eve::lanes<1>);
     const auto columns = kumi::apply(eve::deinterleave_groups, arguments);
 
     kumi::for_each_index(

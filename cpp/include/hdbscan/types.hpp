@@ -10,8 +10,8 @@ using hdbscan_real = double;
 using hdbscan_wide = eve::wide<hdbscan_real>;
 inline const hdbscan_wide hdbscan_wide_zero = eve::zero(eve::as<hdbscan_wide>{});
 
-using hdbscan_cardinal = typename hdbscan_wide::cardinal_type;
-using hdbscan_wide_i = eve::wide<int, hdbscan_cardinal>;
+using hdbscan_cardinal = eve::lanes_t<hdbscan_wide::size()>;
+using hdbscan_wide_i = eve::wide<int, hdbscan_wide::size()>;
 inline const hdbscan_wide_i hdbscan_wide_zero_i = eve::zero(eve::as<hdbscan_wide_i>{});
 
 using hdbscan_aligned_real_vector =

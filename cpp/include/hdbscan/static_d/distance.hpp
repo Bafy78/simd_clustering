@@ -79,7 +79,7 @@ void squared_euclidean_distance_matrix(
         auto row_out_range = eve::algo::as_range(row_out, row_out + N);
         auto zipped = eve::views::zip(samples, row_out_range);
 
-        eve::algo::for_each[eve::algo::force_cardinal<hdbscan_cardinal{}()>](
+        eve::algo::for_each[eve::algo::force_width<hdbscan_cardinal{}()>](
             zipped,
             [&](eve::algo::iterator auto it, eve::relative_conditional_expr auto ignore) {
                 auto [sample_it, out_it] = it;
@@ -112,7 +112,7 @@ void squared_euclidean_distance_matrix_and_core_distances(
             auto row_out_range = eve::algo::as_range(row_out, row_out + N);
 
             eve::algo::transform_to
-            [eve::algo::force_cardinal<hdbscan_cardinal{}()>]
+            [eve::algo::force_width<hdbscan_cardinal{}()>]
             [eve::algo::no_unrolling](
                 samples,
                 row_out_range,

@@ -23,6 +23,13 @@ workspace/
         └── include/
 ```
 
+The code compiles against EVE at commit `748f7dca94dd22efb083fc5a64449bf4b4c29336`. Its API and its code generation change between revisions, and the timings change with them. These commands clone EVE at that commit next to the repository:
+
+```bash
+git clone https://github.com/jfalcou/eve ../eve
+git -C ../eve checkout 748f7dca94dd22efb083fc5a64449bf4b4c29336
+```
+
 If the compiler or dependency locations differ, update `cpp_compile_command()` in [`python/benchmark_pipeline/cpp_cases.py`](../python/benchmark_pipeline/cpp_cases.py).
 
 Optional dependencies are only needed for the forensic scripts described in [Profiling and forensic tools](architecture_and_artifacts.md#profiling-and-forensic-tools):

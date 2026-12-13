@@ -82,7 +82,7 @@ double compute_static_lloyd_total_inertia_simd(
     );
     auto zipped = eve::views::zip(samples, assignments_range);
 
-    eve::algo::for_each[eve::algo::force_cardinal<card>](
+    eve::algo::for_each[eve::algo::force_width<card>](
         zipped,
         [&](eve::algo::iterator auto it,
             eve::relative_conditional_expr auto ignore) {

@@ -236,8 +236,7 @@ void compute_eve_current(
     std::size_t K,
     std::vector<float>& out
 ) {
-    using cardinal_t = typename wide_f::cardinal_type;
-    constexpr std::size_t lanes = cardinal_t::value;
+    constexpr std::size_t lanes = wide_f::size();
 
     out.assign(sample_indices.size() * K, 0.0f);
     alignas(64) std::array<float, lanes> lane_values{};
@@ -280,7 +279,6 @@ void compute_eve_current(
 int main(int argc, char** argv) {
     try {
         const Args a = parse_args(argc, argv);
-        using cardinal_t = typename wide_f::cardinal_type;
 
         const auto X = read_aos_f32(a.dataset_bin, a.N, D);
         const auto weights = read_binary_f32(a.weights_bin, a.K);
@@ -321,7 +319,7 @@ int main(int argc, char** argv) {
         out << "  \"D\": " << D << ",\n";
         out << "  \"N\": " << a.N << ",\n";
         out << "  \"K\": " << a.K << ",\n";
-        out << "  \"eve_cardinal\": " << cardinal_t::value << ",\n";
+        out << "  \"eve_cardinal\": " << wide_f::size() << ",\n";
         out << "  \"sample_indices\": ";
         write_array(out, sample_indices);
         out << ",\n";

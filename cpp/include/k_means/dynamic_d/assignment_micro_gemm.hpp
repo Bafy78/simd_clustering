@@ -331,7 +331,7 @@ inline bool assign_full_micro_gemm_sample_group(
     for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
         auto assignment_ptr = eve::as_aligned(
             assignments + n + sample_vector * card,
-            typename wide_i::cardinal_type{}
+            eve::lanes<wide_i::size()>
         );
 
         if constexpr (TrackChanges) {
@@ -362,7 +362,7 @@ inline bool assign_one_micro_gemm_sample_vector(
 
     auto assignment_ptr = eve::as_aligned(
         assignments + n,
-        typename wide_i::cardinal_type{}
+        eve::lanes<wide_i::size()>
     );
 
     wide_f best_dist = eve::valmax(eve::as<wide_f>());

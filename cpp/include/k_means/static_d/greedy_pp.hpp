@@ -32,7 +32,7 @@ void update_min_distances(
 ) {
     auto zipped = eve::views::zip(samples, min_dist_view);
 
-    eve::algo::for_each[eve::algo::force_cardinal<kmeans_pp::cardinal{}()>]
+    eve::algo::for_each[eve::algo::force_width<kmeans_pp::cardinal{}()>]
     (zipped, [&](eve::algo::iterator auto it, eve::relative_conditional_expr auto ignore) {
         auto [sample_it, dist_it] = it;
         auto sample = eve::load[ignore](sample_it);
@@ -54,7 +54,7 @@ float evaluate_candidate_cost(
     auto cost_accumulator = wide_zero_f;
     auto zipped = eve::views::zip(samples, min_dist_view);
 
-    eve::algo::for_each[eve::algo::force_cardinal<kmeans_pp::cardinal{}()>]
+    eve::algo::for_each[eve::algo::force_width<kmeans_pp::cardinal{}()>]
     (zipped, [&](eve::algo::iterator auto it, eve::relative_conditional_expr auto ignore) {
         auto [sample_it, dist_it] = it;
         auto sample = eve::load[ignore](sample_it);
