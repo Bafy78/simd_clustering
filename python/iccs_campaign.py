@@ -1,11 +1,12 @@
 """Run and check the timing campaign of the ICCS paper, K-Means and K-Means++ alone.
 
-Usage: python python/iccs_campaign.py run {main,avx2,repeat} [--smoke]
+Usage: python python/iccs_campaign.py run {main,avx2,repeat,remainder} [--smoke]
        python python/iccs_campaign.py check SUMMARY.json [--against OTHER.json]
 
-  main    both EVE versions, both regular versions, and scikit-learn over the sweep of the paper
-  avx2    Lloyd compiled for AVX2, without the regular version in its original loop order
-  repeat  a few configurations of main, to run after it and compare with it
+  main       both EVE versions, both regular versions, and scikit-learn over the sweep of the paper
+  avx2       Lloyd compiled for AVX2, without the regular version in its original loop order
+  repeat     a few configurations of main, to run after it and compare with it
+  remainder  the versions of main with 25 centroids, then 27, which is no multiple of the tile of 5
 
 Each run has its own datasets_iccs_<run> directory. A run that is interrupted resumes from the
 configurations already measured, as long as the code, EVE, and the compile commands are the same.
@@ -47,6 +48,7 @@ BUILD_ENVIRONMENT = {
     "avx2": {"CXX": "g++-15", "CXX_MARCH": "x86-64-v3", "CXXFLAGS": "-mtune=znver5"},
 }
 BUILD_ENVIRONMENT["repeat"] = BUILD_ENVIRONMENT["main"]
+BUILD_ENVIRONMENT["remainder"] = BUILD_ENVIRONMENT["main"]
 
 
 def campaign_config(run: str, smoke: bool) -> BenchmarkConfig:
@@ -76,6 +78,8 @@ def campaign_config(run: str, smoke: bool) -> BenchmarkConfig:
     elif run == "repeat":
         config = replace(config, test_Ds=[3, 12, 90], test_Ns=[100_000, 2_000_000], test_Ks=[25],
                          real_datasets=())
+    elif run == "remainder":
+        config = replace(config, test_Ns=[100_000], test_Ks=[25, 27], real_datasets=())
 
     if smoke:
         config = replace(
@@ -282,6 +286,19 @@ def check(summary: Path, against: Path | None) -> None:
              if version == "static" and case[2] == 15_000]
     print(f"\nStatic-D Lloyd at N = 15000: {sum(n == m for _, n, m in tails)} of {len(tails)} "
           "with the iteration count of scikit-learn")
+
+    centroid_times = {(r["case"], r["phase"], r["version"]):
+                      r["time"] / r["iterations"] / r["case"][3] for r in rows}
+    remainders: dict[tuple[str, str], list[float]] = {}
+    for ((dataset, D, N, K), *version), time in centroid_times.items():
+        whole = centroid_times.get(((dataset, D, N, 25), *version))
+        if K == 27 and whole:
+            remainders.setdefault(tuple(version), []).append(time / whole)
+    if remainders:
+        print("\nTime per centroid and iteration, K = 27 over K = 25, median [minimum, maximum]:")
+        for (phase, version), values in sorted(remainders.items()):
+            print(f"  {phase:6} {version:12} {statistics.median(values):.3f} "
+                  f"[{min(values):.3f}, {max(values):.3f}]")
 
     if against:
         other = {(r["case"], r["phase"], r["version"]): r for r in records(against)}

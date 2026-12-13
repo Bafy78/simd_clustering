@@ -94,7 +94,13 @@ The regular versions contain no SIMD type, and they differ by the order of their
 - `lloyd_scalar` and `pp_scalar` run over the coordinates in their innermost loop. This loop is a sum of `float`, which g++ does not reorder, so it stays scalar.
 - `lloyd_interchanged` and `pp_interchanged` run over a block of 256 samples in their innermost loop, which g++ vectorizes.
 
-Its output directory is kept between two runs, so the same command resumes an interrupted campaign. The directory records the code, the compiler, and the state of the machine in `campaign.json`, and a campaign whose code or flags have changed cannot be resumed. `run avx2` compiles Lloyd for AVX2, without `lloyd_scalar`, and `run repeat` times a few configurations again to measure the drift of the machine.
+Its output directory is kept between two runs, so the same command resumes an interrupted campaign. The directory records the code, the compiler, and the state of the machine in `campaign.json`, and a campaign whose code or flags have changed cannot be resumed.
+
+Three shorter runs complete it:
+
+- `run avx2` compiles Lloyd for AVX2, without `lloyd_scalar`.
+- `run repeat` times a few configurations again to measure the drift of the machine.
+- `run remainder` times 25 and 27 centroids at N = 100000. Dynamic-D Lloyd processes its centroids 5 at a time, so 27 leaves two of them. `check` then prints the ratio of the times per centroid and iteration. Compare it with the ratio of the other versions, which have no such tile: the number of iterations can differ between the two values of K, and this changes the ratio of every version.
 
 ## 🧹 5. Postprocess benchmark outputs
 
