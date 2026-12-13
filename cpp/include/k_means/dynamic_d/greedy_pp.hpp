@@ -9,10 +9,12 @@
 #include <eve/wide.hpp>
 
 #include "layout.hpp"
+#include "traversal.hpp"
 #include "../pp_core.hpp"
 
 inline constexpr std::size_t dynamic_kmeans_pp_default_n_vectors = 2;
 inline constexpr std::size_t dynamic_kmeans_pp_default_local_trial_tile = 5;
+inline constexpr std::size_t dynamic_kmeans_pp_update_n_vectors = 4;
 
 inline void write_dynamic_centroid_from_sample(
     samples_soa_view samples,
@@ -80,37 +82,45 @@ inline void pack_dynamic_kmeans_pp_candidate_tile(
     }
 }
 
-template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE, std::size_t N_VECTORS>
-inline void evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors(
+/// Compute the squared distances of each group of N_VECTORS sample vectors to the first K_COUNT
+/// points of a pack stored as point_pack[d][t], with POINT_TILE points. finish(n, dist_sq) reads
+/// them, and the function returns the first sample after the full groups.
+template<
+    std::size_t K_COUNT,
+    std::size_t POINT_TILE,
+    std::size_t N_VECTORS,
+    typename Finish
+>
+inline std::size_t visit_dynamic_kmeans_pp_distances(
     samples_soa_view samples,
-    std::span<const float> min_sq_dist,
-    std::span<const float> candidate_pack,
-    std::size_t n,
-    std::array<wide_f, LOCAL_TRIAL_TILE>& cost_accumulators
+    const float* point_pack,
+    Finish finish
 ) {
     constexpr std::size_t card = simd_cardinal();
 
-    std::array<std::array<wide_f, K_COUNT>, N_VECTORS> dist_sq;
+    using distances = std::array<std::array<wide_f, K_COUNT>, N_VECTORS>;
 
-    for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
-        for (std::size_t t = 0; t < K_COUNT; ++t) {
-            dist_sq[sample_vector][t] = wide_zero_f;
+    auto start = [](std::size_t, distances& dist_sq) {
+        for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
+            for (std::size_t t = 0; t < K_COUNT; ++t) {
+                dist_sq[sample_vector][t] = wide_zero_f;
+            }
         }
-    }
+    };
 
-    for (std::size_t d = 0; d < samples.D; ++d) {
-        const float* sample_dimension = samples.dimension(d);
+    auto add_dimension = [&](std::size_t n, std::size_t d, distances& dist_sq) {
+        const float* sample_dimension = samples.dimension(d) + n;
 
         std::array<wide_f, N_VECTORS> x;
 
         for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
             x[sample_vector] = eve::load(
-                eve::as_aligned(sample_dimension + n + sample_vector * card)
+                eve::as_aligned(sample_dimension + sample_vector * card)
             );
         }
 
         for (std::size_t t = 0; t < K_COUNT; ++t) {
-            const wide_f c(candidate_pack[d * LOCAL_TRIAL_TILE + t]);
+            const wide_f c(point_pack[d * POINT_TILE + t]);
 
             for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
                 const auto diff = x[sample_vector] - c;
@@ -122,24 +132,15 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors(
                 );
             }
         }
-    }
+    };
 
-    std::array<wide_f, N_VECTORS> current_min_dist;
-
-    for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
-        current_min_dist[sample_vector] = eve::load(
-            eve::as_aligned(min_sq_dist.data() + n + sample_vector * card)
-        );
-    }
-
-    for (std::size_t t = 0; t < K_COUNT; ++t) {
-        for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
-            cost_accumulators[t] += eve::min(
-                current_min_dist[sample_vector],
-                dist_sq[sample_vector][t]
-            );
-        }
-    }
+    return visit_dynamic_sample_groups<N_VECTORS * card, distances>(
+        samples.N,
+        samples.D,
+        start,
+        add_dimension,
+        finish
+    );
 }
 
 template<std::size_t K_COUNT, std::size_t LOCAL_TRIAL_TILE>
@@ -235,7 +236,6 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
     static_assert(N_VECTORS > 0);
 
     constexpr std::size_t card = simd_cardinal();
-    constexpr std::size_t sample_group_size = N_VECTORS * card;
 
     std::array<wide_f, LOCAL_TRIAL_TILE> cost_accumulators;
 
@@ -244,17 +244,31 @@ inline void evaluate_dynamic_kmeans_pp_candidate_tile_costs(
     }
 
     const std::size_t N = samples.N;
-    std::size_t n = 0;
 
-    for (; n + sample_group_size <= N; n += sample_group_size) {
-        evaluate_dynamic_kmeans_pp_candidate_tile_full_vectors<K_COUNT, LOCAL_TRIAL_TILE, N_VECTORS>(
-            samples,
-            min_sq_dist,
-            candidate_pack,
-            n,
-            cost_accumulators
-        );
-    }
+    auto add_costs = [&](std::size_t n, const auto& dist_sq) {
+        std::array<wide_f, N_VECTORS> current_min_dist;
+
+        for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
+            current_min_dist[sample_vector] = eve::load(
+                eve::as_aligned(min_sq_dist.data() + n + sample_vector * card)
+            );
+        }
+
+        for (std::size_t t = 0; t < K_COUNT; ++t) {
+            for (std::size_t sample_vector = 0; sample_vector < N_VECTORS; ++sample_vector) {
+                cost_accumulators[t] += eve::min(
+                    current_min_dist[sample_vector],
+                    dist_sq[sample_vector][t]
+                );
+            }
+        }
+    };
+
+    std::size_t n = visit_dynamic_kmeans_pp_distances<K_COUNT, LOCAL_TRIAL_TILE, N_VECTORS>(
+        samples,
+        candidate_pack.data(),
+        add_costs
+    );
 
     for (; n + card <= N; n += card) {
         evaluate_dynamic_kmeans_pp_candidate_tile_one_vector_full<K_COUNT, LOCAL_TRIAL_TILE>(
@@ -359,9 +373,23 @@ inline void update_dynamic_kmeans_pp_min_distances(
     const float* new_centroid
 ) {
     constexpr std::size_t card = simd_cardinal();
+    constexpr std::size_t n_vectors = dynamic_kmeans_pp_update_n_vectors;
 
     const std::size_t N = samples.N;
-    std::size_t n = 0;
+
+    auto store_min = [&](std::size_t n, const auto& dist_sq) {
+        for (std::size_t sample_vector = 0; sample_vector < n_vectors; ++sample_vector) {
+            auto min_ptr = eve::as_aligned(min_sq_dist.data() + n + sample_vector * card);
+
+            eve::store(eve::min(eve::load(min_ptr), dist_sq[sample_vector][0]), min_ptr);
+        }
+    };
+
+    std::size_t n = visit_dynamic_kmeans_pp_distances<1, 1, n_vectors>(
+        samples,
+        new_centroid,
+        store_min
+    );
 
     for (; n + card <= N; n += card) {
         auto current_min_dist = eve::load(

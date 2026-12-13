@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "layout.hpp"
+#include "traversal.hpp"
 
 template<std::size_t K_TILE>
 struct micro_gemm_assignment_layout {
@@ -431,30 +432,30 @@ bool assign_samples_to_centroids_micro_gemm_impl(
     bool any_changed = false;
     std::size_t n = 0;
 
-    auto assign_full_group = [&](std::size_t n) {
+    auto assign_full_group = [&](samples_soa_view group, std::size_t group_n, int* labels) {
         if constexpr (TrackChanges) {
             if (!any_changed) {
                 any_changed =
                     assign_full_micro_gemm_sample_group<N_VECTORS, true>(
-                        samples,
+                        group,
                         layout,
-                        n,
-                        assignments.data()
+                        group_n,
+                        labels
                     );
             } else {
                 (void)assign_full_micro_gemm_sample_group<N_VECTORS, false>(
-                    samples,
+                    group,
                     layout,
-                    n,
-                    assignments.data()
+                    group_n,
+                    labels
                 );
             }
         } else {
             (void)assign_full_micro_gemm_sample_group<N_VECTORS, false>(
-                samples,
+                group,
                 layout,
-                n,
-                assignments.data()
+                group_n,
+                labels
             );
         }
     };
@@ -492,8 +493,20 @@ bool assign_samples_to_centroids_micro_gemm_impl(
 
     // Generic N_VECTORS main loop.
     // This is intentionally unmasked.
-    for (; n + group_samples <= N; n += group_samples) {
-        assign_full_group(n);
+    if (samples.D <= dynamic_max_streams) {
+        for (; n + group_samples <= N; n += group_samples) {
+            assign_full_group(samples, n, assignments.data());
+        }
+    } else {
+        packed_sample_block<group_samples> block(samples.D);
+
+        while (n + group_samples <= N) {
+            const std::size_t groups = block.pack(samples, n);
+
+            for (std::size_t g = 0; g < groups; ++g, n += group_samples) {
+                assign_full_group(block.group(g), 0, assignments.data() + n);
+            }
+        }
     }
 
     // Tail path: simpler one-SIMD-vector blocks.

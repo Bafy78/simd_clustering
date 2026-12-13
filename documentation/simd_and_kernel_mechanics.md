@@ -185,6 +185,15 @@ N_VECTORS * K_TILE
 
 plus the currently loaded sample-dimension vectors. If either knob is too large, the kernel can recreate the same register-pressure problem the dynamic path was trying to avoid.
 
+### Memory access in large dimensions
+
+The samples are dimension-major, so a kernel that streams every dimension for a few sample vectors reads `D` arrays at once. When `D` is large and the samples are outside the cache, these reads are slow. Above `D = 32`, the micro-GEMM and K-Means++ kernels read a longer run of each array, by the two traversals of [`traversal.hpp`](../cpp/include/k_means/dynamic_d/traversal.hpp):
+
+- Micro-GEMM copies blocks of 256 samples into a buffer where the `N_VECTORS` sample vectors of a group are contiguous. Every centroid tile then reads this buffer, so the cost of the copy decreases as `K` grows.
+- K-Means++ works on blocks of 512 samples. It adds 16 dimensions to the partial distances of the whole block before it reads the next 16 dimensions. It has few candidates per sample, so a copy would cost more than these partial distances.
+
+The layout of the samples does not change, and the register kernels are the same in every dimension. The block sizes were chosen on an Intel i7-9700K with AVX2. The centroid-tiled, GMM, and `std::simd` kernels do not use these traversals.
+
 ### Auto Lloyd dispatch
 
 The `lloyd_auto` C++ case dispatches between the static-D Lloyd implementation and the dynamic-D micro-GEMM implementation.  The dispatch rule is based on benchmark performance over a relatively dense `(K, N, D)` grid measured on one development machine:
