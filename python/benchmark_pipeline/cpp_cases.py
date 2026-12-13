@@ -287,6 +287,7 @@ def cpp_compile_command(
         *(["-S", "-masm=intel"] if mode == "assembly" else []),
         ("-march=x86-64-v3" if mode == "callgrind" else "-march=native"),
         "-std=c++20",
+        "-DNDEBUG",
         "-I../eve/include",
         "-I../nanobench/src/include",
         *(
