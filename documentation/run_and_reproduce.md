@@ -30,7 +30,13 @@ git clone https://github.com/jfalcou/eve ../eve
 git -C ../eve checkout 748f7dca94dd22efb083fc5a64449bf4b4c29336
 ```
 
-If the compiler or dependency locations differ, update `cpp_compile_command()` in [`python/benchmark_pipeline/cpp_cases.py`](../python/benchmark_pipeline/cpp_cases.py).
+Three environment variables change the compile command:
+
+- `CXX` is the compiler, `g++-14` by default.
+- `CXX_MARCH` is the value of `-march`, `native` by default.
+- `CXXFLAGS` is a list of flags added to the command.
+
+On an AVX-512 machine, EVE uses 32-byte registers unless `CXXFLAGS` has `-DEVE_AVX512_ENABLE_ZMM`, which selects the 64-byte ones. If the headers are in other directories, update the include paths in `cpp_compile_command()`.
 
 Optional dependencies are only needed for the forensic scripts described in [Profiling and forensic tools](architecture_and_artifacts.md#profiling-and-forensic-tools):
 
@@ -167,7 +173,7 @@ Outputs are written to `diagnostics_results/`
 
 ### `g++-14: command not found`
 
-Install GCC 14, create a wrapper/symlink named `g++-14`, or update `cpp_compile_command()` in [`python/benchmark_pipeline/cpp_cases.py`](../python/benchmark_pipeline/cpp_cases.py).
+Install GCC 14, or set `CXX` to the name of another compiler.
 
 ### Missing EVE or nanobench headers
 

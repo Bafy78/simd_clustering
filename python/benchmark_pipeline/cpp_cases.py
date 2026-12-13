@@ -1,3 +1,5 @@
+import os
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -281,11 +283,16 @@ def cpp_compile_command(
     _compiled_dimension_label(cpp_case, D)
 
     return [
-        "g++-14",
+        os.environ.get("CXX", "g++-14"),
         "-O3",
         *(["-g"] if mode == "callgrind" else []),
         *(["-S", "-masm=intel"] if mode == "assembly" else []),
-        ("-march=x86-64-v3" if mode == "callgrind" else "-march=native"),
+        (
+            "-march=x86-64-v3"
+            if mode == "callgrind"
+            else f"-march={os.environ.get('CXX_MARCH', 'native')}"
+        ),
+        *shlex.split(os.environ.get("CXXFLAGS", "")),
         "-std=c++20",
         "-DNDEBUG",
         "-I../eve/include",
