@@ -169,6 +169,14 @@ python python/explain_gmm_diag_scikit_parity.py --force
 
 Outputs are written to `diagnostics_results/`
 
+### Order sensitivity of scikit-learn Lloyd
+
+```bash
+python python/lloyd_order_sensitivity.py deliverables/latest_results/lloyd_order_sensitivity.csv --processes 3
+```
+
+The run takes about 90 minutes on an Intel i7-9700K and up to 10 GB of memory. An interrupted run resumes from the configurations already in the CSV file. See [Sensitivity of scikit-learn to the order of the samples](scikit_parity_and_validation.md#sensitivity-of-scikit-learn-to-the-order-of-the-samples).
+
 ## 🚑 Troubleshooting
 
 ### `g++-14: command not found`

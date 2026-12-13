@@ -50,6 +50,22 @@ Postprocessing currently checks Lloyd parity with the thresholds in `LLOYD_PARIT
 
 The parity record also carries cluster counts and per-cluster inertia for debugging, but those fields are not currently pass/fail gates in `compute_lloyd_comparison(...)`.
 
+### Sensitivity of scikit-learn to the order of the samples
+
+[`python/lloyd_order_sensitivity.py`](../python/lloyd_order_sensitivity.py) applies the same check to scikit-learn alone. For every synthetic configuration with `N >= 4096`, it fits the samples in their original order, then in five random orders, from the same initial centers. A permutation changes the order of the floating-point sums, and leaves the clustering problem unchanged.
+
+The run in [`lloyd_order_sensitivity.csv`](../deliverables/latest_results/lloyd_order_sensitivity.csv) uses scikit-learn 1.8.0 on an Intel i7-9700K. Its results, compared with the Zen 5 campaign, are the following:
+
+* Two fits in the original order give the same iteration count and the same inertia in all 381 configurations.
+* One permutation fails the parity check in 80 to 87 configurations, against 78 failures of dynamic-D in the campaign.
+* When the iteration counts agree, the relative inertia gap reaches `5.3e-5`, for a threshold of `1e-8`. Dynamic-D exceeds this gap in three configurations with `D = 1` and `N >= 2000000`, up to `6.7e-4`, which the order of the samples does not explain.
+* In 307 configurations, the fit in the original order passes parity with the reference fit of the campaign. Dynamic-D fails in 45 of them, and scikit-learn fails against itself in all 45.
+* Static-D fails in 54 of these 307 configurations, and scikit-learn agrees with itself in 9 of them. Eight have `N = 15000`, where the measured build predates commit `b303a9e`. The last partial register was then missing from the variance that scales the stopping tolerance. The ninth is `D = 60`, `N = 10000000`, `K = 50`, and is unexplained.
+
+This threshold is therefore stricter than the reproducibility of scikit-learn under a change of order, and a parity failure does not indicate a defect by itself. A failure in a configuration where scikit-learn agrees with itself on every permutation needs an explanation.
+
+Initial centers can also differ between two machines. With a fixed `random_state`, `kmeans_plusplus` selects other centers for some datasets when OpenBLAS uses another kernel. The C++ and Python fits of the pipeline therefore read the same centers file.
+
 ## 🫧 GMM EM parity
 
 Postprocessing currently checks GMM parity with the thresholds in `GMM_PARITY_THRESHOLDS`:
