@@ -78,6 +78,8 @@ VARIANT_DISPLAY_NAMES = {
     "static": "Static",
     "dynamic": "Dynamic",
     "auto": "Auto",
+    "scalar": "Scalar",
+    "interchanged": "Interchanged",
     REFERENCE_VARIANT: "Reference",
     SKLEARN_BRUTE_REFERENCE: "sklearn brute",
     HDBSCAN_CONTRIB_REFERENCE: "hdbscan contrib",

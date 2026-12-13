@@ -1,0 +1,155 @@
+#pragma once
+
+/// Benchmark case of a runtime-D Lloyd fit, generic over the version that runs it. A version
+/// provides its name, its fit, and the final inertia it times, on the layout of the EVE
+/// dynamic-D case, so that every version reads the same inputs and writes the same metrics.
+
+#include <cstddef>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include <nanobench.h>
+
+#include "../../include/io/binary.hpp"
+#include "../../include/k_means/dynamic_d/input.hpp"
+#include "../../include/k_means/metrics.hpp"
+
+template<class Version>
+struct runtime_lloyd_case {
+    static constexpr int nanobench_argc = 10;
+    static constexpr int callgrind_argc = 7;
+
+    static std::string nanobench_usage(const char* program) {
+        return std::string("Usage: ") + program
+            + " <binary_file> <N> <D> <K> <init_centroids_bin>"
+              " <metrics_json_out> <nanobench_json_out> <bench_epochs> <min_epoch_seconds>";
+    }
+
+    static std::string callgrind_usage(const char* program) {
+        return std::string("Usage: ") + program
+            + " <dataset_bin> <N> <D> <K> <init_centroids_bin> <metrics_json_out>";
+    }
+
+    static runtime_lloyd_case make_for_nanobench(int, char* argv[]) {
+        runtime_lloyd_case out = make_for_callgrind(0, argv);
+
+        out.nanobench_json_out_ = argv[7];
+        out.bench_epochs_ = static_cast<std::size_t>(std::stoull(argv[8]));
+        out.min_epoch_seconds_ = std::stod(argv[9]);
+
+        return out;
+    }
+
+    static runtime_lloyd_case make_for_callgrind(int, char* argv[]) {
+        return runtime_lloyd_case{
+            argv[1],
+            static_cast<std::size_t>(std::stoull(argv[2])),
+            static_cast<std::size_t>(std::stoull(argv[3])),
+            std::stoi(argv[4]),
+            argv[5],
+            argv[6]
+        };
+    }
+
+    std::string title() const {
+        return Version::title(D_);
+    }
+
+    std::string run_name() const {
+        return "kmeans_lloyd";
+    }
+
+    const std::string& nanobench_json_out() const { return nanobench_json_out_; }
+    std::size_t bench_epochs() const { return bench_epochs_; }
+    double min_epoch_seconds() const { return min_epoch_seconds_; }
+
+    void run_once() {
+        centroids_storage current_centroids = initial_centroids_;
+
+        auto assignments = Version::fit(
+            samples_storage_.view(),
+            current_centroids,
+            algorithm_iterations_
+        );
+
+        final_inertia_ = Version::total_inertia(
+            samples_storage_.view(),
+            current_centroids,
+            assignments
+        );
+
+        final_centroids_ = std::move(current_centroids);
+        final_assignments_ = std::move(assignments);
+    }
+
+    void keep_alive() const {
+        ankerl::nanobench::doNotOptimizeAway(final_centroids_.row_major.data());
+        ankerl::nanobench::doNotOptimizeAway(final_centroids_.row_major.size());
+        ankerl::nanobench::doNotOptimizeAway(final_assignments_.data());
+        ankerl::nanobench::doNotOptimizeAway(final_assignments_.size());
+        ankerl::nanobench::doNotOptimizeAway(final_inertia_);
+    }
+
+    void write_outputs() const {
+        write_lloyd_metrics(
+            metrics_json_out_,
+            samples_storage_.view(),
+            final_centroids_,
+            final_assignments_,
+            K_,
+            algorithm_iterations_
+        );
+    }
+
+private:
+    runtime_lloyd_case(
+        const std::string& dataset_bin,
+        std::size_t N,
+        std::size_t D,
+        int K,
+        const std::string& init_centroids_bin,
+        const std::string& metrics_json_out
+    )
+        : N_(N),
+          D_(D),
+          K_(K),
+          metrics_json_out_(metrics_json_out) {
+        if (D_ == 0) {
+            throw std::runtime_error("Lloyd dimension count must be positive");
+        }
+        if (K_ <= 0) {
+            throw std::runtime_error("Lloyd cluster count must be positive");
+        }
+
+        auto raw_samples = read_aos_f32(dataset_bin, N_, D_);
+        auto raw_initial_centroids = read_aos_f32(
+            init_centroids_bin,
+            static_cast<std::size_t>(K_),
+            D_
+        );
+
+        samples_storage_ = make_dynamic_samples_from_aos(raw_samples, N_, D_);
+        initial_centroids_ = make_dynamic_centroids_from_aos(
+            raw_initial_centroids,
+            static_cast<std::size_t>(K_),
+            D_
+        );
+    }
+
+    std::size_t N_ = 0;
+    std::size_t D_ = 0;
+    int K_ = 0;
+    std::string metrics_json_out_;
+    std::string nanobench_json_out_;
+    std::size_t bench_epochs_ = 0;
+    double min_epoch_seconds_ = 0.0;
+
+    samples_soa_storage samples_storage_;
+    centroids_storage initial_centroids_;
+
+    centroids_storage final_centroids_;
+    aligned_int_vector final_assignments_;
+    double final_inertia_ = 0.0;
+    int algorithm_iterations_ = 0;
+};
