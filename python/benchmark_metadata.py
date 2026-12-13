@@ -80,6 +80,8 @@ VARIANT_DISPLAY_NAMES = {
     "auto": "Auto",
     "scalar": "Scalar",
     "interchanged": "Interchanged",
+    "stdsimd": "std::simd",
+    "stdsimdflat": "std::simd flatten",
     REFERENCE_VARIANT: "Reference",
     SKLEARN_BRUTE_REFERENCE: "sklearn brute",
     HDBSCAN_CONTRIB_REFERENCE: "hdbscan contrib",
