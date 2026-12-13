@@ -28,6 +28,7 @@ from benchmark_metadata import (
     NO_PARAMS,
     REFERENCE_VARIANT,
     DEFAULT_DATASET_KEY,
+    hdbscan_reference_stage_keys,
     reference_display_name,
     reference_keys_for_phase,
     stage_display_name,
@@ -1524,6 +1525,8 @@ def build_pipeline(
         if options.run_python_hdbscan:
             for reference_key in options.hdbscan_references:
                 for stage_key in options.hdbscan_stages:
+                    if stage_key not in hdbscan_reference_stage_keys(reference_key):
+                        continue
                     if not stage_is_active("hdbscan", stage_key):
                         continue
 

@@ -21,7 +21,7 @@ The main in-scope algorithmic work is:
 | GMM EM            | Gaussian mixture EM for `spherical`, `diag`, and `full` covariance types.                         |
 | HDBSCAN           | Dense Euclidean HDBSCAN stage benchmarking for distance, MST, linkage, selection, and full pipeline stages.                                                                                    |
 | Layout conversion | AoS-to-SoA conversion costs used to interpret static-D and dynamic-D C++ layouts.                 |
-| References        | scikit-learn references for K-Means/K-Means++/GMM/HDBSCAN-brute, plus hdbscan-contrib for HDBSCAN.|
+| References        | scikit-learn references for K-Means/K-Means++/GMM, plus scikit-learn and hdbscan-contrib for HDBSCAN, each with its brute-force path and its tree-based default.|
 | Inputs            | Dense, 2-D, numeric, finite arrays materialized into binary artifacts.                            |
 | Datasets          | Synthetic `make_blobs` datasets. Also a few real datasets comparisons but secondary.              |
 | Portability       | We do compare a few compilers and architecture, although we didn't investigate in details.        |
@@ -43,7 +43,7 @@ The following are explicitly out of scope for the current paper/results:
 | GMM                          | Full `GaussianMixture` API coverage, including sampling, scoring APIs beyond benchmark metrics, warm starts as a user-facing feature, and general estimator lifecycle behavior.                                |
 | GMM                          | Arbitrary GMM initialization strategies beyond the controlled shared weights/means/precision initialization artifacts.                                                                                     |
 | HDBSCAN                      | Arbitrary HDBSCAN metrics. The current staged comparison is dense Euclidean.           |
-| HDBSCAN                      | Sparse, approximate-nearest-neighbor, tree-based, graph-sparse, or accelerated HDBSCAN variants.                                                                                                               |
+| HDBSCAN                      | Sparse, approximate-nearest-neighbor, tree-based, graph-sparse, or accelerated HDBSCAN variants in C++. The tree-based defaults of the two libraries are timing references only.                                                                                                               |
 | HDBSCAN                      | Full scikit-learn or hdbscan-contrib HDBSCAN API coverage.                             |
 | HDBSCAN                      | Prediction or approximate prediction for new samples.                                  |
 | Other clustering algorithms  | Affinity Propagation, Mean Shift, Spectral Clustering, Agglomerative/Ward clustering, DBSCAN, OPTICS, BIRCH, Density Peaks, and other algorithms surveyed in the exploratory notes but not implemented in the benchmark pipeline.                                                                                                     |

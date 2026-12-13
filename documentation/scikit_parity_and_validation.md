@@ -118,7 +118,12 @@ I didn't bother including a diagnostic script here, but basically if you change 
 
 HDBSCAN uses a double-precision stage contract in this benchmark. The HDBSCAN references used for comparison are double-based at some places: scikit-learn and scikit-learn-contrib use double-precision MST data in their dense HDBSCAN paths, and ASL-hdbscan is implemented around `double` data and edge weights. Using `double` in our HDBSCAN path avoids comparing a `float32` specialization against double-precision references, or doing some upcasting and downcasting during between stages.
 
-The implemented Python reference keys are `sklearn_brute`, the primary reference, and `hdbscan_contrib`.
+The implemented Python reference keys are:
+
+* `sklearn_brute` (the primary reference) and `hdbscan_contrib`: the brute-force paths, benchmarked at every stage.
+* `sklearn_default` and `hdbscan_default`: the algorithm each library selects by default, which is tree-based on these inputs. It is benchmarked for the `full` stage only.
+
+The tree-based references have no parity record. Cluster numbering can change between two exact methods, and the default minimum spanning tree of hdbscan-contrib is approximate (`approx_min_span_tree=True`), so its clusters can differ from those of the brute-force references. The `stage_metrics` entry of each comparison in `benchmark_summary.json` gives the number of clusters and of noise points instead.
 
 The wrappers intentionally normalize a few reference differences before parity is computed:
 

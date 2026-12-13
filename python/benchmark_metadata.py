@@ -4,6 +4,9 @@ NO_PARAMS = "default"
 REFERENCE_VARIANT = "reference"
 SKLEARN_BRUTE_REFERENCE = "sklearn_brute"
 HDBSCAN_CONTRIB_REFERENCE = "hdbscan_contrib"
+SKLEARN_DEFAULT_REFERENCE = "sklearn_default"
+HDBSCAN_DEFAULT_REFERENCE = "hdbscan_default"
+HDBSCAN_TREE_REFERENCE_KEYS = (SKLEARN_DEFAULT_REFERENCE, HDBSCAN_DEFAULT_REFERENCE)
 
 LANGUAGE_CPP_KEY = "cpp"
 LANGUAGE_PY_KEY = "py"
@@ -50,7 +53,11 @@ REFERENCE_KEYS_BY_PHASE = {
     "pp": (REFERENCE_VARIANT,),
     "lloyd": (REFERENCE_VARIANT,),
     "gmm": (REFERENCE_VARIANT,),
-    "hdbscan": (SKLEARN_BRUTE_REFERENCE, HDBSCAN_CONTRIB_REFERENCE),
+    "hdbscan": (
+        SKLEARN_BRUTE_REFERENCE,
+        HDBSCAN_CONTRIB_REFERENCE,
+        *HDBSCAN_TREE_REFERENCE_KEYS,
+    ),
 }
 PRIMARY_REFERENCE_KEY_BY_PHASE = {
     "pp": REFERENCE_VARIANT,
@@ -62,6 +69,8 @@ REFERENCE_DISPLAY_NAMES = {
     REFERENCE_VARIANT: "Reference",
     SKLEARN_BRUTE_REFERENCE: "sklearn brute",
     HDBSCAN_CONTRIB_REFERENCE: "hdbscan contrib",
+    SKLEARN_DEFAULT_REFERENCE: "sklearn default",
+    HDBSCAN_DEFAULT_REFERENCE: "hdbscan default",
 }
 
 LANGUAGE_DISPLAY_NAMES = {
@@ -85,6 +94,8 @@ VARIANT_DISPLAY_NAMES = {
     REFERENCE_VARIANT: "Reference",
     SKLEARN_BRUTE_REFERENCE: "sklearn brute",
     HDBSCAN_CONTRIB_REFERENCE: "hdbscan contrib",
+    SKLEARN_DEFAULT_REFERENCE: "sklearn default",
+    HDBSCAN_DEFAULT_REFERENCE: "hdbscan default",
 }
 
 
@@ -131,6 +142,13 @@ def all_stage_keys() -> tuple[str, ...]:
 
 def reference_keys_for_phase(phase_key: str) -> tuple[str, ...]:
     return REFERENCE_KEYS_BY_PHASE.get(phase_key, (REFERENCE_VARIANT,))
+
+
+def hdbscan_reference_stage_keys(reference_key: str) -> tuple[str, ...]:
+    """Return the stages a reference can run: tree-based fits only have the full one."""
+    if reference_key in HDBSCAN_TREE_REFERENCE_KEYS:
+        return (FULL_STAGE_KEY,)
+    return HDBSCAN_STAGE_KEYS
 
 
 def primary_reference_key_for_phase(phase_key: str) -> str | None:

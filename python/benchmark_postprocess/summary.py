@@ -3,6 +3,7 @@ from typing import Any
 
 from benchmark_metadata import (
     DEFAULT_DATASET_KEY,
+    HDBSCAN_TREE_REFERENCE_KEYS,
     LANGUAGE_CPP_KEY,
     LANGUAGE_PY_KEY,
     NO_PARAMS,
@@ -519,6 +520,8 @@ def build_summary(
                                         "stage": cpp_metrics.get("stage"),
                                         "dtype": cpp_metrics.get("dtype"),
                                         "shape": cpp_metrics.get("shape"),
+                                        "cluster_count": cpp_metrics.get("cluster_count"),
+                                        "noise_count": cpp_metrics.get("noise_count"),
                                     }
 
                                 if py_metrics is not None:
@@ -526,9 +529,15 @@ def build_summary(
                                         "stage": py_metrics.get("stage"),
                                         "dtype": py_metrics.get("dtype"),
                                         "shape": py_metrics.get("shape"),
+                                        "cluster_count": py_metrics.get("cluster_count"),
+                                        "noise_count": py_metrics.get("noise_count"),
                                     }
 
-                                if cpp_metrics is not None and py_metrics is not None:
+                                if (
+                                    cpp_metrics is not None
+                                    and py_metrics is not None
+                                    and reference_key not in HDBSCAN_TREE_REFERENCE_KEYS
+                                ):
                                     parity = compute_hdbscan_comparison(
                                         hdbscan_metrics,
                                         config_id=identity.config_id,
@@ -628,7 +637,9 @@ def build_summary(
                 "hdbscan_note": (
                     "HDBSCAN stage parity is computed from compact stage-output summaries. "
                     "Dense HDBSCAN stage boundaries and compact output summaries use float64, "
-                    "matching the current C++ implementation and sklearn/contrib reference scope."
+                    "matching the current C++ implementation and sklearn/contrib reference scope. "
+                    "The tree-based default fits have no parity record: "
+                    "stage_metrics gives their cluster and noise counts."
                 ),
             },
         },

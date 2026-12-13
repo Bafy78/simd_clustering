@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from sklearn.cluster import HDBSCAN
 from sklearn.cluster._hdbscan.hdbscan import (
     HIERARCHY_dtype,
     MST_edge_dtype,
@@ -28,6 +29,7 @@ from sklearn.metrics import pairwise_distances
 from benchmark_metadata import (
     FULL_STAGE_KEY,
     HDBSCAN_CONTRIB_REFERENCE,
+    HDBSCAN_DEFAULT_REFERENCE,
     HDBSCAN_DISTANCE_STAGE_KEY,
     HDBSCAN_LINKAGE_STAGE_KEY,
     HDBSCAN_MST_STAGE_KEY,
@@ -35,6 +37,8 @@ from benchmark_metadata import (
     HDBSCAN_STAGE_KEYS,
     REFERENCE_KEYS_BY_PHASE,
     SKLEARN_BRUTE_REFERENCE,
+    SKLEARN_DEFAULT_REFERENCE,
+    hdbscan_reference_stage_keys,
 )
 
 
@@ -78,6 +82,16 @@ def validate_stage_key(stage_key: str) -> str:
         valid = ", ".join(HDBSCAN_STAGE_KEYS)
         raise ValueError(f"Unknown HDBSCAN stage {stage_key!r}. Valid stages: {valid}")
     return stage_key  # type: ignore[return-value]
+
+
+def validate_reference_stage(reference_key: str, stage_key: str) -> None:
+    valid_stages = hdbscan_reference_stage_keys(reference_key)
+    if stage_key not in valid_stages:
+        valid = ", ".join(valid_stages)
+        raise ValueError(
+            f"HDBSCAN reference {reference_key!r} has no stage {stage_key!r}. "
+            f"Valid stages: {valid}"
+        )
 
 
 def sqrt_single_linkage_tree_distances_inplace(
@@ -743,6 +757,44 @@ def hdbscan_contrib_full(X: ArrayLike, *, min_samples: int) -> HdbscanFullResult
 
 
 # ---------------------------------------------------------------------------
+# Tree-based library defaults
+# ---------------------------------------------------------------------------
+
+
+def sklearn_default_full(X: ArrayLike, *, min_samples: int) -> HdbscanFullResult:
+    """full: scikit-learn HDBSCAN with its default algorithm, on one thread."""
+    fit = HDBSCAN(
+        min_cluster_size=min_samples,
+        min_samples=min_samples,
+        n_jobs=1,
+        copy=False,
+    ).fit(X)
+    return HdbscanFullResult(
+        labels=np.asarray(fit.labels_, dtype=np.int32),
+        probabilities=np.asarray(fit.probabilities_, dtype=np.float64),
+        single_linkage_tree=fit._single_linkage_tree_,
+    )
+
+
+def hdbscan_default_full(X: ArrayLike, *, min_samples: int) -> HdbscanFullResult:
+    """full: contrib HDBSCAN with its default algorithm, on one thread.
+
+    The default minimum spanning tree is approximate, so the clusters can differ
+    from those of the brute-force references.
+    """
+    fit = _contrib_hdbscan_module().HDBSCAN(
+        min_cluster_size=min_samples,
+        min_samples=contrib_internal_min_samples(min_samples),
+        core_dist_n_jobs=1,
+    ).fit(X)
+    return HdbscanFullResult(
+        labels=np.asarray(fit.labels_, dtype=np.int32),
+        probabilities=np.asarray(fit.probabilities_, dtype=np.float64),
+        single_linkage_tree=fit._single_linkage_tree,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Generic reference dispatch used by benchmarks.
 # ---------------------------------------------------------------------------
 
@@ -848,10 +900,13 @@ def run_hdbscan_reference_stage(
 ) -> object:
     """Run one reference implementation stage, including predecessors as setup."""
     reference_key = validate_hdbscan_reference_key(reference_key)
+    validate_reference_stage(reference_key, stage_key)
     if reference_key == SKLEARN_BRUTE_REFERENCE:
         return run_sklearn_brute_stage(stage_key, X, min_samples=min_samples)
     if reference_key == HDBSCAN_CONTRIB_REFERENCE:
         return run_hdbscan_contrib_stage(stage_key, X, min_samples=min_samples)
+    if stage_key == FULL_STAGE_KEY:
+        return reference_full(reference_key, X, min_samples=min_samples)
     raise AssertionError(f"Unhandled HDBSCAN reference {reference_key!r}")
 
 
@@ -865,6 +920,10 @@ def prepare_hdbscan_reference_stage_input(
     """Build predecessor artifacts outside a measured reference-stage function."""
     reference_key = validate_hdbscan_reference_key(reference_key)
     stage_key = validate_stage_key(stage_key)
+    validate_reference_stage(reference_key, stage_key)
+
+    if reference_key == HDBSCAN_DEFAULT_REFERENCE:
+        return (np.array(X, dtype=np.float64, order="C"),)
 
     if stage_key in {HDBSCAN_DISTANCE_STAGE_KEY, FULL_STAGE_KEY}:
         return (X,)
@@ -1049,4 +1108,8 @@ def reference_full(
         return sklearn_brute_full(X, min_samples=min_samples)
     if reference_key == HDBSCAN_CONTRIB_REFERENCE:
         return hdbscan_contrib_full(X, min_samples=min_samples)
+    if reference_key == SKLEARN_DEFAULT_REFERENCE:
+        return sklearn_default_full(X, min_samples=min_samples)
+    if reference_key == HDBSCAN_DEFAULT_REFERENCE:
+        return hdbscan_default_full(X, min_samples=min_samples)
     raise AssertionError(f"Unhandled HDBSCAN reference {reference_key!r}")
