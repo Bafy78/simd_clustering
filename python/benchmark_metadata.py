@@ -89,6 +89,7 @@ VARIANT_DISPLAY_NAMES = {
     "auto": "Auto",
     "scalar": "Scalar",
     "interchanged": "Interchanged",
+    "tiled": "Tiled",
     "stdsimd": "std::simd",
     "stdsimdflat": "std::simd flatten",
     REFERENCE_VARIANT: "Reference",

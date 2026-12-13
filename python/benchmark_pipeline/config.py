@@ -102,7 +102,7 @@ def default_config() -> BenchmarkConfig:
             cpp_soa_cases=("soa_static", "soa_dynamic",),
             cpp_pp_cases=("pp_static", "pp_dynamic", "pp_scalar", "pp_interchanged", "pp_stdsimd", "pp_stdsimdflat",),
             run_python_pp=True,
-            cpp_lloyd_cases=("lloyd_static", "lloyd_dynamic", "lloyd_auto", "lloyd_scalar", "lloyd_interchanged", "lloyd_stdsimd", "lloyd_stdsimdflat",),
+            cpp_lloyd_cases=("lloyd_static", "lloyd_dynamic", "lloyd_auto", "lloyd_scalar", "lloyd_interchanged", "lloyd_tiled", "lloyd_stdsimd", "lloyd_stdsimdflat",),
             run_python_lloyd=True,
             cpp_gmm_cases=("gmm_static", "gmm_dynamic",),
             run_python_gmm=True,

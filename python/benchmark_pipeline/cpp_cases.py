@@ -88,6 +88,18 @@ CPP_CASES: dict[str, CppCase] = {
         display_name="Lloyd interchanged C++",
         dimension_binding="runtime",
     ),
+    "lloyd_tiled": CppCase(
+        name="lloyd_tiled",
+        case_struct="tiled_lloyd_case",
+        case_header="cases/tiled_lloyd_case.hpp",
+        needs_init=True,
+        needs_metrics=True,
+        needs_clusters_arg=True,
+        phase_key="lloyd",
+        variant_key="tiled",
+        display_name="Lloyd tiled C++",
+        dimension_binding="runtime",
+    ),
     "lloyd_stdsimd": CppCase(
         name="lloyd_stdsimd",
         case_struct="stdsimd_lloyd_case",

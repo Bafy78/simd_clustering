@@ -3,7 +3,7 @@
 Usage: python python/iccs_campaign.py run {main,avx2,repeat,remainder} [--smoke]
        python python/iccs_campaign.py check SUMMARY.json [--against OTHER.json]
 
-  main       both EVE versions, both regular versions, and scikit-learn over the sweep of the paper
+  main       both EVE versions, the regular versions, and scikit-learn over the sweep of the paper
   avx2       Lloyd compiled for AVX2, without the regular version in its original loop order
   repeat     a few configurations of main, to run after it and compare with it
   remainder  the versions of main with 25 centroids, then 27, which is no multiple of the tile of 5
@@ -58,7 +58,7 @@ def campaign_config(run: str, smoke: bool) -> BenchmarkConfig:
         default.pipeline,
         cpp_soa_cases=("soa_static", "soa_dynamic"),
         cpp_pp_cases=("pp_static", "pp_dynamic", "pp_interchanged"),
-        cpp_lloyd_cases=("lloyd_static", "lloyd_dynamic", "lloyd_interchanged"),
+        cpp_lloyd_cases=("lloyd_static", "lloyd_dynamic", "lloyd_interchanged", "lloyd_tiled"),
         cpp_gmm_cases=(), run_python_gmm=False,
         cpp_hdbscan_cases=(), run_python_hdbscan=False,
         run_cachegrind=False,
