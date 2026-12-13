@@ -14,13 +14,20 @@
 
 #include "../dynamic_d/backend.hpp"
 
-/// Call f(i) for each position i in a group. Without the pragma, g++ 14 unrolls a loop of 16
-/// iterations before it tries to vectorize it, and leaves scalar code.
+/// Call f(i) for each position i in a group. g++ 14 unrolls a loop of at most 16 iterations before
+/// it tries to vectorize it, and leaves scalar code. The pragma prevents this. On a longer loop, it
+/// would leave the sums in memory between two dimensions.
 template<std::size_t GROUP_SAMPLES, class F>
 inline void for_each_in_group(F f) {
+    if constexpr (GROUP_SAMPLES <= 16) {
 #pragma GCC unroll 1
-    for (std::size_t i = 0; i < GROUP_SAMPLES; ++i) {
-        f(i);
+        for (std::size_t i = 0; i < GROUP_SAMPLES; ++i) {
+            f(i);
+        }
+    } else {
+        for (std::size_t i = 0; i < GROUP_SAMPLES; ++i) {
+            f(i);
+        }
     }
 }
 

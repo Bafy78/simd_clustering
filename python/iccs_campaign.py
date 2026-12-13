@@ -57,7 +57,7 @@ def campaign_config(run: str, smoke: bool) -> BenchmarkConfig:
     options = replace(
         default.pipeline,
         cpp_soa_cases=("soa_static", "soa_dynamic"),
-        cpp_pp_cases=("pp_static", "pp_dynamic", "pp_interchanged"),
+        cpp_pp_cases=("pp_static", "pp_dynamic", "pp_interchanged", "pp_tiled"),
         cpp_lloyd_cases=("lloyd_static", "lloyd_dynamic", "lloyd_interchanged", "lloyd_tiled"),
         cpp_gmm_cases=(), run_python_gmm=False,
         cpp_hdbscan_cases=(), run_python_hdbscan=False,

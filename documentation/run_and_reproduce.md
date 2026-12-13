@@ -93,7 +93,8 @@ The regular versions contain no SIMD type, and they differ by their loops:
 
 - `lloyd_scalar` and `pp_scalar` run over the coordinates in their innermost loop. This loop is a sum of `float`, which g++ does not reorder, so it stays scalar.
 - `lloyd_interchanged` and `pp_interchanged` run over a block of 256 samples in their innermost loop, which g++ vectorizes.
-- `lloyd_tiled` scores a group of samples against 5 centroids at a time, with the tile, the group, and the memory traversal of `lloyd_dynamic`. Its centering and its final inertia are also loops that g++ vectorizes, whereas the two other Lloyd versions leave them scalar. The difference with `lloyd_dynamic` is therefore the one between SIMD types and the vectorizer. K-Means++ has no tiled version.
+- `lloyd_tiled` scores a group of samples against 5 centroids at a time, with the tile, the group, and the memory traversal of `lloyd_dynamic`. Its centering and its final inertia are also loops that g++ vectorizes, whereas the two other Lloyd versions leave them scalar. The difference with `lloyd_dynamic` is therefore the one between SIMD types and the vectorizer.
+- `pp_tiled` computes the distances of a group of samples to 5 trial candidates at a time, with the tile, the group, and the memory traversal of `pp_dynamic`.
 
 Its output directory is kept between two runs, so the same command resumes an interrupted campaign. The directory records the code, the compiler, and the state of the machine in `campaign.json`, and a campaign whose code or flags have changed cannot be resumed.
 

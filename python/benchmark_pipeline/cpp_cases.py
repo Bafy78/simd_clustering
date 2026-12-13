@@ -211,6 +211,18 @@ CPP_CASES: dict[str, CppCase] = {
         display_name="K-Means++ interchanged C++",
         dimension_binding="runtime",
     ),
+    "pp_tiled": CppCase(
+        name="pp_tiled",
+        case_struct="tiled_pp_case",
+        case_header="cases/tiled_pp_case.hpp",
+        needs_init=False,
+        needs_metrics=False,
+        needs_clusters_arg=True,
+        phase_key="pp",
+        variant_key="tiled",
+        display_name="K-Means++ tiled C++",
+        dimension_binding="runtime",
+    ),
     "pp_stdsimd": CppCase(
         name="pp_stdsimd",
         case_struct="stdsimd_pp_case",
