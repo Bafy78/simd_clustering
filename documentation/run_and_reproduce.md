@@ -77,6 +77,25 @@ The orchestrator prepares the datasets directory, compiles each pure dynamic C++
 
 Raw timing and metrics files are written under `datasets/`. Temporary binary input files are created during each configuration run and removed by the normal orchestrator. Running the orchestrator deletes the existing datasets directory before starting.
 
+### Campaign of the ICCS paper
+
+[`python/iccs_campaign.py`](../python/iccs_campaign.py) runs K-Means and K-Means++ alone, with the two EVE versions, two regular C++ versions, and scikit-learn. It sets the compiler and the flags, and it refuses to run on uncommitted code.
+
+```bash
+taskset -c 2 python python/iccs_campaign.py run main
+python python/postprocess_benchmarks.py \
+  --data-dir datasets_iccs_main \
+  --output datasets_iccs_main/benchmark_summary.json
+python python/iccs_campaign.py check datasets_iccs_main/benchmark_summary.json
+```
+
+The regular versions contain no SIMD type, and they differ by the order of their loops:
+
+- `lloyd_scalar` and `pp_scalar` run over the coordinates in their innermost loop. This loop is a sum of `float`, which g++ does not reorder, so it stays scalar.
+- `lloyd_interchanged` and `pp_interchanged` run over a block of 256 samples in their innermost loop, which g++ vectorizes.
+
+Its output directory is kept between two runs, so the same command resumes an interrupted campaign. The directory records the code, the compiler, and the state of the machine in `campaign.json`, and a campaign whose code or flags have changed cannot be resumed. `run avx2` compiles Lloyd for AVX2, without `lloyd_scalar`, and `run repeat` times a few configurations again to measure the drift of the machine.
+
 ## 🧹 5. Postprocess benchmark outputs
 
 The postprocessor defaults to reading `./datasets` and writing `./datasets/benchmark_summary.json`, so the normal command is:
